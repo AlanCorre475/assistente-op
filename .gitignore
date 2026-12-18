@@ -1,0 +1,9 @@
+# Nunca subir planilhas, anotacoes ou PDFs
+*.xlsx
+*.xls
+*.csv
+*.pdf
+*.db
+*.tmp
+__pycache__/
+resultado.txt

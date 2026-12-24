@@ -6,7 +6,7 @@ import io
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import gerar_dados
 import perguntas
@@ -16,7 +16,8 @@ DIAS_AVISO = 3
 
 # valores aceitos nos filtros. Qualquer outro recebe o erro 422
 Situacao = Literal["Atrasada", "Vence hoje", "Vence logo", "No prazo"]
-Etapa = Literal["Produto final", "Montagem", "Colagem", "Cravamento", "Costura", "Corte"]
+Destino = Literal["Pedido", "Estoque"]
+Etapa = Literal["Produto final", "Colagem", "Cravamento", "Costura", "Corte"]
 # o numero da OP tem 11 digitos: ordem (6) + item (2) + sequencia (3)
 NumeroOP = Annotated[str, Path(pattern=r"^[0-9]{11}$")]
 
@@ -25,6 +26,7 @@ app = FastAPI(title="API do Assistente de OP")
 
 class Pergunta(BaseModel):
     # o que o outro programa precisa mandar no POST
+    model_config = ConfigDict(str_strip_whitespace=True)
     texto: str = Field(min_length=3, max_length=200, examples=["Quais costuras estão atrasadas?"])
 
 
@@ -43,12 +45,16 @@ def saude():
 
 
 @app.get("/ordens")
-def listar_ordens(situacao: Situacao = None, etapa: Etapa = None):
+def listar_ordens(situacao: Situacao = None, etapa: Etapa = None, destino: Destino = None):
     ordens = carregar_ordens()
     if situacao:
         ordens = [op for op in ordens if op["situacao"] == situacao]
     if etapa:
         ordens = [op for op in ordens if op["etapa"] == etapa]
+    if destino == "Pedido":
+        ordens = [op for op in ordens if regras.eh_pedido(op)]
+    if destino == "Estoque":
+        ordens = [op for op in ordens if op["pedido"] == "Estoque"]
     return ordens
 
 
@@ -64,12 +70,11 @@ def buscar_ordem(numero: NumeroOP):
 def perguntar(pergunta: Pergunta):
     # o LLM so transforma a pergunta em filtro. Quem procura as ordens e o codigo
     try:
-        resposta = perguntas.perguntar_ao_modelo(pergunta.texto)
+        filtro = perguntas.entender(pergunta.texto, datetime.date.today())
     except ConnectionError as erro:
         raise HTTPException(503, str(erro))
 
-    filtro = perguntas.validar(resposta)
-    if filtro["acoes"] or filtro["motivos"]:
+    if filtro["acoes"] or filtro["motivos"] or filtro["sem_motivo"]:
         raise HTTPException(422, "A API não tem as anotações. Pergunte sobre etapa, prazo ou número.")
     entendido = perguntas.descrever(filtro)
     if not entendido:

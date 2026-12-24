@@ -18,12 +18,31 @@ COBRADA = "Cobrei a produção"
 OUTRA = "Outra"
 TIPOS = [EXCLUIDA, FINALIZADA, DATA_ALTERADA, COBRADA, OUTRA]
 
-MOTIVOS = [
-    "Esqueceu de apontar",
-    "Falta de material",
+# o que pode faltar para montar a cadeira
+FALTAS = [
+    "Falta de chassi",
+    "Falta de tecido",
+    "Falta de espuma",
+    "Falta de base",
+    "Falta de rodízio ou sapata",
+    "Falta de mecanismo",
+    "Falta de braço",
+    "Falta de madeira",
+    "Falta de porca-garra ou grampo",
+    "Falta de linha ou zíper",
+    "Falta de capa do encosto",
+    "Falta de outro material"]
+
+MOTIVOS = FALTAS + [
+    "Falta de pessoal",
     "Máquina parada",
-    "Pedido extra ou aumento",
+    "Etapa anterior atrasada",
+    "Perda na produção",
+    "Esqueceu de apontar",
     "Erro de cadastro",
+    "Pedido extra ou aumento",
+    "Passou outro pedido na frente",
+    "Cliente mudou o pedido",
     "Outro"]
 
 # Resultados da conferencia
@@ -59,6 +78,10 @@ def conectar():
             situacao TEXT NOT NULL,
             calculada TEXT NOT NULL,
             alterada_em TEXT NOT NULL)""")
+    conexao.execute("""
+        CREATE TABLE IF NOT EXISTS perguntas_feitas (
+            texto TEXT PRIMARY KEY,
+            vezes INTEGER NOT NULL)""")
     colunas = [linha["name"] for linha in conexao.execute("PRAGMA table_info(acoes)")]
     if "motivo" not in colunas:
         # banco criado antes da coluna motivo: acrescenta sem perder nada
@@ -114,12 +137,16 @@ def listar():
     return lista
 
 
-def em_aberto(numero):
-    # a ultima anotacao da OP, se ela ainda nao foi confirmada
+def todas_em_aberto():
+    # numero -> ultima anotacao da OP, se ela ainda nao foi confirmada
+    ultimas = {}
     for acao in listar():
-        if acao["numero"] == numero:
-            return None if acao["confirmada_em"] else acao
-    return None
+        ultimas.setdefault(acao["numero"], acao)
+    return {numero: acao for numero, acao in ultimas.items() if not acao["confirmada_em"]}
+
+
+def em_aberto(numero):
+    return todas_em_aberto().get(numero)
 
 
 def salvar_da_tabela(op, tipo, data_nova, observacao, data_planilha, agora, motivo=""):
@@ -206,6 +233,53 @@ def ajustar_situacoes(prazos, ultimas, data_planilha, hoje, dias_aviso):
         # assim uma OP nunca fica escondida como "No prazo" depois de atrasar
         if not planilha_nova and escolha["calculada"] == op["calculada"]:
             op["situacao"] = escolha["situacao"]
+
+
+# ---------------- EXEMPLOS PARA OS DADOS INVENTADOS ----------------
+
+MARCA_EXEMPLO = " (exemplo)"
+
+
+def anotar_exemplos(exemplos, agora):
+    # exemplos: [(op, motivo, observacao)]. Troca so os exemplos antigos
+    conexao = conectar()
+    with conexao:
+        conexao.execute("DELETE FROM acoes WHERE observacao LIKE ?", ("%" + MARCA_EXEMPLO,))
+    conexao.close()
+    # um exemplo de cada acao; o resto fica como cobrado
+    tipos = {"Outro": EXCLUIDA, "Passou outro pedido na frente": DATA_ALTERADA,
+             "Pedido extra ou aumento": OUTRA}
+    for posicao, (op, motivo, observacao) in enumerate(exemplos):
+        if em_aberto(op["numero"]):
+            continue
+        tipo = FINALIZADA if posicao == 0 else tipos.get(motivo, COBRADA)
+        data_nova = None
+        if tipo == DATA_ALTERADA:
+            data_nova = max(op["entrega"], agora.date()) + datetime.timedelta(days=7)
+        registrar(op, tipo, data_nova, observacao + MARCA_EXEMPLO, agora, motivo)
+
+
+# ---------------- PERGUNTAS MAIS USADAS ----------------
+
+def contar_pergunta(pergunta):
+    # "Quais atrasadas?" e "quais atrasadas" contam como a mesma
+    texto = " ".join(pergunta.lower().split()).rstrip("?! .")
+    conexao = conectar()
+    with conexao:
+        conexao.execute("""
+            INSERT INTO perguntas_feitas VALUES (?, 1)
+            ON CONFLICT (texto) DO UPDATE SET vezes = vezes + 1""", (texto,))
+    conexao.close()
+
+
+def mais_usadas(quantas):
+    # devolve [(pergunta, vezes)], da mais usada para a menos usada
+    conexao = conectar()
+    linhas = conexao.execute(
+        "SELECT texto, vezes FROM perguntas_feitas ORDER BY vezes DESC, texto LIMIT ?",
+        (quantas,)).fetchall()
+    conexao.close()
+    return [(linha["texto"] + "?", linha["vezes"]) for linha in linhas]
 
 
 # ---------------- ULTIMA PLANILHA ----------------

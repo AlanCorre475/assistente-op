@@ -16,7 +16,7 @@ CORES_MARCA = {
     "Finalizada": ("CDEBD0", "1E6B2B")}
 
 LARGURAS = {
-    "Situação": 12, "OP": 14, "O que fiz": 18, "Nova data": 12,
+    "Situação": 12, "OP": 14, "Pedido": 10, "O que fiz": 18, "Nova data": 12,
     "Motivo do atraso": 22, "Observação": 30, "Produto": 20, "Etapa": 14,
     "Saldo": 8, "Entrega": 12, "Dias": 7, "Conferência": 26,
     "Quantidade": 12, "Produzido": 11, "Emissão": 12}

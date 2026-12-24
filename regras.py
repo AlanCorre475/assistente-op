@@ -8,7 +8,7 @@ import openpyxl
 
 # Final do codigo do produto -> etapa da producao
 ETAPAS = {
-    "010": "Montagem",
+    "010": "Produto final",
     "020": "Colagem",
     "030": "Cravamento",
     "040": "Costura",
@@ -19,8 +19,7 @@ ETAPA_OUTRA = "Outra"
 
 # Pai -> filha direta. A filha tem que ser apontada antes do pai.
 FILHAS = {
-    "Produto final": ["Montagem"],
-    "Montagem": ["Colagem", "Costura"],
+    "Produto final": ["Colagem", "Costura"],
     "Colagem": ["Cravamento"],
     "Costura": ["Corte"]}
 
@@ -36,6 +35,10 @@ COLUNAS = {
     "Entrega": "entrega",
     "Qtd.Produzid": "produzido"}
 
+# Dias em que o caminhao sai. Segunda = 0, terca = 1, quarta = 2
+DIAS_CAMINHAO = [1, 2]
+DIAS_SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+
 
 # ---------------- LEITURA DA PLANILHA ----------------
 
@@ -44,6 +47,21 @@ def descobrir_etapa(produto):
         return ETAPA_FINAL
     final = produto.rsplit("/", 1)[1]
     return ETAPAS.get(final, ETAPA_OUTRA)
+
+
+def descobrir_pedido(descricao):
+    # "PEDIDO 700123" -> "700123". "ESTOQUE" -> "Estoque". Sem informacao -> ""
+    texto = str(descricao or "")
+    numero = re.search(r"\b\d{6}\b", texto)
+    if numero:
+        return numero.group()
+    if "ESTOQUE" in texto.upper():
+        return "Estoque"
+    return ""
+
+
+def eh_pedido(op):
+    return op.get("pedido", "").isdigit()
 
 
 def ler_planilha(arquivo):
@@ -59,6 +77,8 @@ def ler_planilha(arquivo):
             if faltando:
                 raise ValueError("Faltam colunas na planilha: " + ", ".join(faltando))
             posicoes = {COLUNAS[nome]: linha.index(nome) for nome in COLUNAS}
+            # a descricao diz se a OP e de um pedido ou do estoque. Pode nao existir
+            descricoes = [i for i, nome in enumerate(linha) if "descri" in str(nome).lower()]
             continue
         if posicoes is None:
             continue
@@ -76,6 +96,7 @@ def ler_planilha(arquivo):
         # numero completo, por exemplo: 100001 + 01 + 003
         op["numero"] = op["ordem"] + op["item"] + op["sequencia"]
         op["etapa"] = descobrir_etapa(op["produto"])
+        op["pedido"] = descobrir_pedido(" ".join(str(linha[i] or "") for i in descricoes))
         ops.append(op)
 
     if posicoes is None:
@@ -138,7 +159,33 @@ def verificar_prazos(ops, hoje, dias_aviso):
         linha["situacao"] = situacao_do_prazo(op, hoje, dias_aviso)
         linha["dias"] = (op["entrega"] - hoje).days
         resultado.append(linha)
-    return sorted(resultado, key=lambda op: (op["entrega"], op["numero"]))
+    # todo pedido e prioridade: vem antes do estoque
+    return sorted(resultado, key=lambda op: (not eh_pedido(op), op["entrega"], op["numero"]))
+
+
+def proximo_caminhao(hoje):
+    # se hoje e dia de caminhao, vale o de hoje
+    dia = hoje
+    while dia.weekday() not in DIAS_CAMINHAO:
+        dia += datetime.timedelta(days=1)
+    return dia
+
+
+def nome_do_dia(dia):
+    return f"{DIAS_SEMANA[dia.weekday()]}, {dia:%d/%m}"
+
+
+def ultimo_caminhao(hoje):
+    dia = hoje - datetime.timedelta(days=1)
+    while dia.weekday() not in DIAS_CAMINHAO:
+        dia -= datetime.timedelta(days=1)
+    return dia
+
+
+def para_o_caminhao(prazos, dia):
+    # pedidos com entrega ate o dia do caminhao. Os atrasados tambem precisam ir
+    return [op for op in prazos
+            if eh_pedido(op) and (op.get("prazo") or op["entrega"]) <= dia]
 
 
 def apontamentos_esquecidos(ops):
@@ -150,6 +197,9 @@ def apontamentos_esquecidos(ops):
             etapas = list(FILHAS.get(pai["etapa"], []))
             for etapa in etapas:
                 etapas.extend(FILHAS.get(etapa, []))
+            # produto sem final no codigo: o /010 tem que ser apontado antes dele
+            if "/" not in pai["produto"]:
+                etapas.append(ETAPA_FINAL)
             for filha in grupo:
                 if filha["etapa"] not in etapas or filha["saldo"] <= 0:
                     continue

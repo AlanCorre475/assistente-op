@@ -153,8 +153,15 @@ class TestAcoes(unittest.TestCase):
 
     def test_motivo(self):
         acoes.salvar_da_tabela(
-            self.op, acoes.COBRADA, None, "", ANTES, ANOTADO, "Falta de material")
-        self.assertEqual(acoes.listar()[0]["motivo"], "Falta de material")
+            self.op, acoes.COBRADA, None, "", ANTES, ANOTADO, "Falta de outro material")
+        self.assertEqual(acoes.listar()[0]["motivo"], "Falta de outro material")
+
+    def test_perguntas_mais_usadas(self):
+        for pergunta in ("Quais atrasadas?", "o que vence hoje?", "quais  atrasadas"):
+            acoes.contar_pergunta(pergunta)
+        self.assertEqual(
+            acoes.mais_usadas(5), [("quais atrasadas?", 2), ("o que vence hoje?", 1)])
+        self.assertEqual(len(acoes.mais_usadas(1)), 1)
 
     def test_banco_antigo_ganha_motivo_sem_perder_nada(self):
         self.salvar(acoes.EXCLUIDA)
@@ -171,7 +178,12 @@ class TestAcoes(unittest.TestCase):
         ops = regras.verificar_prazos([self.op, criar_op("3", "001", "C/050")], hoje, 3)
         ops[0]["observacao"] = "=1+1"
         livro = openpyxl.load_workbook(io.BytesIO(questionario.gerar(ops, hoje, acoes.MOTIVOS)))
-        self.assertEqual(livro.sheetnames, ["Corte", "Costura"])
+        self.assertEqual(livro.sheetnames, ["Corte", "Costura", "Motivos"])
+        # a lista de motivos fica escondida e completa
+        self.assertEqual(livro["Motivos"].sheet_state, "hidden")
+        self.assertEqual([c.value for c in livro["Motivos"]["A"]], acoes.MOTIVOS)
+        escolha = livro["Costura"].data_validations.dataValidation[0]
+        self.assertEqual(escolha.formula1, f"Motivos!$A$1:$A${len(acoes.MOTIVOS)}")
         aba = livro["Costura"]
         titulos = [c.value for c in aba[3]]
         self.assertNotIn("Observação", titulos)

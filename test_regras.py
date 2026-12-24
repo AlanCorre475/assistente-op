@@ -44,6 +44,44 @@ class TestPrazos(unittest.TestCase):
         self.assertEqual(regras.verificar_prazos(ops, HOJE, 3), [])
 
 
+class TestPedidoECaminhao(unittest.TestCase):
+
+    def test_descobrir_pedido(self):
+        casos = {
+            "PEDIDO 700123": "700123", "700123": "700123", 700123: "700123",
+            "ESTOQUE": "Estoque", "Estoque geral": "Estoque",
+            "CADEIRA 12": "", "70012345": "", "": "", None: ""}
+        for descricao, esperado in casos.items():
+            with self.subTest(descricao):
+                self.assertEqual(regras.descobrir_pedido(descricao), esperado)
+
+    def test_pedido_vem_antes_do_estoque_mesmo_com_prazo_maior(self):
+        estoque = {**criar_op("1", "001", "A/040"), "pedido": "Estoque"}
+        pedido = {**criar_op("2", "001", "A/040", entrega=HOJE + datetime.timedelta(days=5)),
+                  "pedido": "700123"}
+        lista = regras.verificar_prazos([estoque, pedido], HOJE, 3)
+        self.assertEqual([op["pedido"] for op in lista], ["700123", "Estoque"])
+
+    def test_dias_do_caminhao(self):
+        # 22/12/2026 e terca e 23/12/2026 e quarta
+        terca, quarta = datetime.date(2026, 12, 22), datetime.date(2026, 12, 23)
+        self.assertEqual(regras.proximo_caminhao(HOJE), terca)
+        self.assertEqual(regras.proximo_caminhao(terca), terca)
+        self.assertEqual(regras.proximo_caminhao(quarta), quarta)
+        self.assertEqual(
+            regras.proximo_caminhao(datetime.date(2026, 12, 24)), datetime.date(2026, 12, 29))
+        self.assertEqual(regras.ultimo_caminhao(quarta), terca)
+        self.assertEqual(regras.ultimo_caminhao(terca), datetime.date(2026, 12, 16))
+
+    def test_para_o_caminhao(self):
+        def op(pedido, dias):
+            entrega = HOJE + datetime.timedelta(days=dias)
+            return {**criar_op("1", "001", "A/040", entrega=entrega), "pedido": pedido}
+        ops = [op("700101", -3), op("700102", 5), op("700103", 6), op("Estoque", 0)]
+        lista = regras.para_o_caminhao(ops, regras.proximo_caminhao(HOJE))
+        self.assertEqual([o["pedido"] for o in lista], ["700101", "700102"])
+
+
 class TestApontamentos(unittest.TestCase):
 
     def test_final_pronto_com_cravamento_aberto(self):
@@ -54,6 +92,13 @@ class TestApontamentos(unittest.TestCase):
             criar_op("1", "004", "A/030")]
         numeros = [op["numero"] for op in regras.apontamentos_esquecidos(ops)]
         self.assertEqual(numeros, ["101003", "101004"])
+
+    def test_010_e_o_produto_final(self):
+        self.assertEqual(regras.descobrir_etapa("A/010"), "Produto final")
+        # produto apontado sem apontar o /010
+        ops = [criar_op("1", "001", "A", produzido=10), criar_op("1", "002", "A/010")]
+        numeros = [op["numero"] for op in regras.apontamentos_esquecidos(ops)]
+        self.assertEqual(numeros, ["101002"])
 
     def test_corte_pronto_e_costura_aberta_e_normal(self):
         ops = [criar_op("1", "001", "A/040"), criar_op("1", "002", "A/050", produzido=10)]
@@ -119,6 +164,8 @@ class TestLerPlanilha(unittest.TestCase):
         self.assertEqual([op["numero"] for op in ops], ["10000101001", "10000201001"])
         self.assertEqual(ops[0]["etapa"], "Costura")
         self.assertEqual(ops[1]["etapa"], "Produto final")
+        # planilha sem a coluna de descricao continua funcionando
+        self.assertEqual(ops[0]["pedido"], "")
 
     def test_planilha_errada_avisa(self):
         livro = openpyxl.Workbook()

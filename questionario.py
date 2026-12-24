@@ -17,6 +17,7 @@ CORES = {
 COLUNAS = [
     ("Situação", "situacao", 12),
     ("OP", "numero", 14),
+    ("Pedido", "pedido", 10),
     ("Produto", "produto", 20),
     ("Etapa", "etapa", 14),
     ("Saldo", "saldo", 8),
@@ -43,6 +44,11 @@ def gerar(ops, hoje, motivos, com_anotacoes=False):
     for etapa in sorted({op["etapa"] for op in ops}):
         lista = [op for op in ops if op["etapa"] == etapa]
         montar_aba(livro.create_sheet(etapa[:31]), etapa, lista, colunas, hoje, motivos)
+    # a lista fica em uma aba escondida: dentro da celula o Excel so aceita 255 letras
+    aba_motivos = livro.create_sheet("Motivos")
+    for motivo in motivos:
+        aba_motivos.append([motivo])
+    aba_motivos.sheet_state = "hidden"
     arquivo = io.BytesIO()
     livro.save(arquivo)
     return arquivo.getvalue()
@@ -87,7 +93,7 @@ def montar_aba(aba, etapa, lista, colunas, hoje, motivos):
                 celula.fill = PatternFill("solid", fgColor=CORES[op["situacao"]])
 
     coluna_motivo = get_column_letter(len(colunas) - 1)
-    escolha = DataValidation(type="list", formula1='"' + ",".join(motivos) + '"', allow_blank=True)
+    escolha = DataValidation(type="list", formula1=f"Motivos!$A$1:$A${len(motivos)}", allow_blank=True)
     # aceita tambem um motivo que nao esta na lista
     escolha.showErrorMessage = False
     escolha.add(f"{coluna_motivo}{LINHA_TITULOS + 1}:{coluna_motivo}{ultima}")

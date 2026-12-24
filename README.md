@@ -4,7 +4,7 @@ Ferramenta de PCP (planejamento e controle da produção) que lê a planilha de 
 produção exportada do sistema, encontra problemas e responde perguntas em português usando
 um LLM que roda no próprio computador.
 
-Python, Streamlit, SQLite, openpyxl e Ollama.
+Python, Streamlit, FastAPI, SQLite, openpyxl e Ollama.
 
 > Todos os dados deste repositório são inventados. Nenhuma planilha, produto ou ordem real
 > foi publicada.
@@ -24,6 +24,7 @@ por linha.
 - Filtra por situação e gera um Excel formatado para imprimir.
 - Gera um Excel por etapa para a produção informar o motivo do atraso e a nova previsão.
 - Responde perguntas como "quais OPs de costura estão atrasadas há mais de 2 dias?".
+- Tem uma API para outros programas consultarem as ordens.
 
 ## Como o LLM é usado
 
@@ -38,6 +39,9 @@ pergunta -> LLM -> filtro em JSON -> validação -> o código filtra as OPs -> t
 
 O modelo ainda pode entender errado uma pergunta. Por isso existe o `avaliar.py`, que mede
 os acertos em 14 perguntas que não estão nos exemplos mostrados ao modelo.
+
+No teste com o `qwen2.5:1.5b`, o modelo acertou 8 das 14 perguntas. Por isso a resposta sempre
+mostra o que foi entendido.
 
 ## Como rodar
 
@@ -59,6 +63,33 @@ No Windows, o `preparar.bat` faz essas etapas com dois cliques.
 
 Para usar outro modelo, defina a variável de ambiente `OLLAMA_MODELO`.
 
+## API
+
+```
+uvicorn pagina:app
+```
+
+A página de testes fica em `http://localhost:8000/docs`.
+
+| Pedido | O que devolve |
+|---|---|
+| `GET /saude` | Se a API está ligada |
+| `GET /ordens` | Ordens em aberto, com filtro por `situacao` e `etapa` |
+| `GET /ordens/{numero}` | Uma ordem |
+| `POST /perguntas` | Ordens de uma pergunta em português, com o que foi entendido |
+| `GET /ver` | As mesmas ordens em uma página, para uma pessoa ler |
+
+Exemplo: `GET /ordens?situacao=Atrasada&etapa=Costura`
+
+| Erro | Quando acontece |
+|---|---|
+| 404 | A ordem não existe ou já foi encerrada |
+| 422 | O pedido está errado: número fora do formato, etapa que não existe, pergunta não entendida |
+| 503 | O Ollama está desligado |
+
+A API só consulta, sem alterar nada, e usa apenas os dados inventados do `gerar_dados.py`.
+Ela não tem login: foi feita para rodar no próprio computador.
+
 ## Testes
 
 ```
@@ -72,6 +103,8 @@ Os testes não precisam do Ollama.
 | Arquivo | O que faz |
 |---|---|
 | `app.py` | Tela |
+| `api.py` | API |
+| `pagina.py` | Página da API para uma pessoa ler |
 | `regras.py` | Leitura da planilha e verificações |
 | `acoes.py` | Anotações e conferência com a planilha seguinte |
 | `validacao.py` | Confere datas e situações antes de salvar |

@@ -8,17 +8,23 @@ import pandas as pd
 import streamlit as st
 
 import acoes
+import estilo
 import gerar_dados
 import imprimir
 import perguntas
+import prioridades
 import questionario
 import regras
 import validacao
 
-st.set_page_config(page_title="Assistente de OP", page_icon="📋", layout="wide")
+st.set_page_config(page_title="Assistente de OP", page_icon="🪑", layout="wide")
+st.html(estilo.CSS)
 
 NOMES = {
     "numero": "OP",
+    "pedido": "Pedido",
+    "motivo_anotado": "Motivo do atraso",
+    "observacao": "Observação",
     "produto": "Produto",
     "etapa": "Etapa",
     "quantidade": "Quantidade",
@@ -31,6 +37,11 @@ NOMES = {
     "motivo": "Por que desconfiar",
     "falta": "Falta",
     "acao": "Conferência"}
+
+# colunas da resposta de uma pergunta
+CAMPOS_RESPOSTA = [
+    "situacao", "numero", "pedido", "produto", "etapa", "saldo", "entrega", "dias",
+    "motivo_anotado", "observacao"]
 
 CORES = {
     "Atrasada": "background-color: #F8D0D0",
@@ -85,14 +96,17 @@ def terminar_de_salvar(quantidade):
 def montar_tabela(lista, campos):
     # as colunas laranja ja vem preenchidas com o que foi salvo antes
     tabela = pd.DataFrame(lista)[campos].rename(columns=NOMES)
-    salvas = [acoes.em_aberto(op["numero"]) for op in lista]
-    tabela.insert(2, "O que fiz", pd.Series(
+    em_aberto = acoes.todas_em_aberto()
+    salvas = [em_aberto.get(op["numero"]) for op in lista]
+    # as anotacoes ficam logo depois do numero da OP e do pedido
+    inicio = 3 if "pedido" in campos else 2
+    tabela.insert(inicio, "O que fiz", pd.Series(
         [a["tipo"] if a else None for a in salvas], dtype="object"))
-    tabela.insert(3, "Nova data", pd.to_datetime(pd.Series(
+    tabela.insert(inicio + 1, "Nova data", pd.to_datetime(pd.Series(
         [a["data_nova"] if a else None for a in salvas], dtype="object")))
-    tabela.insert(4, "Motivo do atraso", pd.Series(
+    tabela.insert(inicio + 2, "Motivo do atraso", pd.Series(
         [(a["motivo"] or None) if a else None for a in salvas], dtype="object"))
-    tabela.insert(5, "Observação", [a["observacao"] if a else "" for a in salvas])
+    tabela.insert(inicio + 3, "Observação", [a["observacao"] if a else "" for a in salvas])
     return tabela
 
 
@@ -250,20 +264,30 @@ def carregar(conteudo):
     return ops, regras.ler_data_planilha(io.BytesIO(conteudo))
 
 
+def usar_dados_inventados():
+    agora = datetime.datetime.now()
+    conteudo = gerar_dados.gerar(agora)
+    acoes.guardar_planilha(conteudo)
+    exemplos = gerar_dados.escolher_exemplos(regras.ler_planilha(io.BytesIO(conteudo)))
+    acoes.anotar_exemplos(exemplos, agora)
+    st.rerun()
+
+
 # ---------------- ESCOLHA DA PLANILHA ----------------
 
-st.title("Assistente de OP")
+st.html(estilo.faixa("Assistente de OP", "O que está atrasado, por quê, e o que olhar primeiro."))
 
 arquivo = st.sidebar.file_uploader("Planilha de OPs do sistema (.xlsx)", type="xlsx")
 conteudo = arquivo.getvalue() if arquivo else acoes.ler_planilha_guardada()
 if conteudo is None:
     st.info("Escolha ao lado a planilha de OPs, ou teste com dados inventados.")
     if st.button("Usar dados inventados", type="primary"):
-        acoes.guardar_planilha(gerar_dados.gerar(datetime.datetime.now()))
-        st.rerun()
+        usar_dados_inventados()
     st.stop()
 if arquivo is None:
     st.sidebar.caption("Usando a última planilha que você abriu. Para atualizar, escolha outra.")
+    if st.sidebar.button("Trocar por dados inventados"):
+        usar_dados_inventados()
 
 try:
     ops, data_planilha = carregar(conteudo)
@@ -324,6 +348,7 @@ for op in abertas + esquecidas + sem_filha:
     conferida = acao and acao["resultado"] not in (acoes.AGUARDANDO, acoes.FALTA_DATA)
     op["acao"] = f"{acao['tipo']} - {acao['resultado']}" if conferida else ""
     op["marca"] = acoes.marca(acao)
+    op["motivo_anotado"] = op["observacao"] = ""
     if acao:
         op["tipo"] = acao["tipo"]
         op["motivo_anotado"] = acao["motivo"]
@@ -366,21 +391,38 @@ def contar(situacao):
     return sum(op["situacao"] == situacao for op in pendentes)
 
 
-colunas = st.columns(5)
-colunas[0].metric("Abertas", len(pendentes))
-colunas[1].metric("Atrasadas", contar("Atrasada"))
-colunas[2].metric("Vencem hoje", contar("Vence hoje"))
-colunas[3].metric(f"Vencem em até {dias_aviso} dias", contar("Vence logo"))
-colunas[4].metric("Apontamento esquecido?", len(esquecidas_pendentes))
+st.html(estilo.cartoes([
+    ("OPs abertas", len(pendentes), estilo.GRAFITE),
+    ("Atrasadas", contar("Atrasada"), estilo.VERMELHO),
+    ("Vencem hoje", contar("Vence hoje"), estilo.LARANJA),
+    (f"Vencem em até {dias_aviso} dias", contar("Vence logo"), estilo.AMARELO),
+    ("Apontamento esquecido?", len(esquecidas_pendentes), estilo.GRAFITE)]))
 if len(pendentes) < len(prazos):
     st.caption(
         f"Fora da conta: {len(prazos) - len(pendentes)} OP(s) que você marcou como excluída "
         "ou finalizada. A próxima planilha confere se deu certo.")
 
-(aba_prazos, aba_perguntar, aba_acoes, aba_esquecidas, aba_duplicadas, aba_filhas,
+# excluidas e finalizadas nao pedem mais atencao
+sem_marca = [op for op in abertas if not op["marca"]]
+caminhao = regras.proximo_caminhao(hoje)
+precisam_ir = regras.para_o_caminhao(sem_marca, caminhao)
+if precisam_ir:
+    pedidos = {op["pedido"] for op in precisam_ir}
+    st.info(
+        f"🚚 **Próximo caminhão: {regras.nome_do_dia(caminhao)}.** "
+        f"{len(pedidos)} pedido(s) com entrega até esse dia ainda têm {len(precisam_ir)} OP(s) "
+        "em aberto.")
+if not any(op["pedido"] for op in ops):
+    st.warning(
+        "Não achei pedidos nesta planilha. Ela precisa ter uma coluna de descrição com o "
+        "número do pedido (6 dígitos) ou a palavra ESTOQUE.")
+lista_prioridades = prioridades.listar(sem_marca, hoje)
+
+(aba_prazos, aba_perguntar, aba_prioridades, aba_acoes, aba_esquecidas, aba_duplicadas, aba_filhas,
  aba_mensagem) = st.tabs([
     "Prazos",
     "Perguntar",
+    f"Prioridades ({len(lista_prioridades)})",
     "Minhas ações",
     f"Apontamento esquecido ({len(esquecidas_pendentes)})",
     f"Duplicadas ({len(duplicadas)})",
@@ -394,7 +436,7 @@ with aba_prazos:
             regras.SITUACOES, selection_mode="multi", key="mostrar")
         visiveis = escolher_visiveis(prazos, mostrar)
         campos = [
-            "situacao", "numero", "produto", "etapa", "saldo", "entrega", "dias",
+            "situacao", "numero", "pedido", "produto", "etapa", "saldo", "entrega", "dias",
             "acao", "quantidade", "produzido", "emissao"]
         if visiveis:
             botao_imprimir(visiveis, campos, mostrar)
@@ -411,30 +453,81 @@ with aba_perguntar:
     st.write("Pergunte em português sobre as OPs abertas.")
     with st.form("pergunta"):
         pergunta = st.text_input(
-            "Pergunta", placeholder="Ex.: quais OPs de costura estão atrasadas há mais de 2 dias?",
+            "Pergunta", placeholder="Ex.: quais pedidos estão atrasados na costura?",
             max_chars=200)
         enviou = st.form_submit_button("Perguntar", type="primary")
-    if enviou and pergunta.strip():
+
+    # a resposta fica logo abaixo da pergunta, antes das mais usadas
+    lugar_da_resposta = st.container()
+
+    usadas = acoes.mais_usadas(5)
+    if usadas:
+        st.write("**Suas perguntas mais usadas**")
+        for texto, vezes in usadas:
+            esquerda, direita = st.columns([3, 2], vertical_alignment="center")
+            if esquerda.button(texto, key=f"usada_{texto}", width="stretch"):
+                pergunta, enviou = texto, True
+            direita.caption(f"{vezes} vez(es)")
+
+    pergunta = pergunta.strip()
+    if enviou and not pergunta:
         st.session_state.pop("filtro", None)
+        lugar_da_resposta.warning("Escreva uma pergunta.")
+    elif enviou:
+        st.session_state["sem_ollama"] = ""
         try:
             with st.spinner("Entendendo a pergunta..."):
-                resposta = perguntas.perguntar_ao_modelo(pergunta)
-            st.session_state["filtro"] = perguntas.validar(resposta)
+                filtro = perguntas.entender(pergunta, hoje)
         except ConnectionError as erro:
-            st.error(str(erro))
-    if "filtro" in st.session_state:
-        entendido = perguntas.descrever(st.session_state["filtro"])
-        if not entendido:
-            st.warning("Não entendi a pergunta. Tente citar a etapa, o prazo ou a situação.")
-        else:
-            encontradas = perguntas.aplicar(abertas, st.session_state["filtro"])
-            st.info(f"**Entendi assim:** {entendido}. Encontrei {len(encontradas)} OP(s).")
-            if encontradas:
-                mostrar_tabela(encontradas, [
-                    "situacao", "numero", "produto", "etapa", "saldo", "entrega", "dias"])
+            # sem o LLM ainda da para responder o que tem palavra certa
+            filtro = perguntas.completar(pergunta, perguntas.filtro_vazio(), hoje)
+            st.session_state["sem_ollama"] = str(erro)
+        st.session_state["pergunta_feita"] = pergunta
+        st.session_state["filtro"] = filtro
+        # pergunta de um pedido so perde o sentido depois: nao entra nas mais usadas
+        if perguntas.descrever(filtro) and not filtro["pedido"]:
+            acoes.contar_pergunta(pergunta)
+            # monta a tela de novo para a pergunta ja aparecer nas mais usadas
+            st.rerun()
+
+    with lugar_da_resposta:
+        if "filtro" in st.session_state:
+            st.text(f"Pergunta: {st.session_state['pergunta_feita']}")
+            if st.session_state.get("sem_ollama"):
+                st.warning(
+                    f"{st.session_state['sem_ollama']} Respondi só pelas palavras da pergunta.")
+            entendido = perguntas.descrever(st.session_state["filtro"])
+            if not entendido:
+                st.warning(
+                    "Não entendi a pergunta. Tente citar a etapa, o prazo, o pedido ou o motivo.")
+            else:
+                encontradas = perguntas.aplicar(abertas, st.session_state["filtro"])
+                st.info(f"**Entendi assim:** {entendido}. Encontrei {len(encontradas)} OP(s).")
+                if encontradas:
+                    mostrar_tabela(encontradas, CAMPOS_RESPOSTA)
     st.caption(
         f"O modelo ({perguntas.MODELO}) roda neste computador e só recebe a pergunta. "
         "Quem procura as OPs é o programa. O filtro de etapa ao lado não vale aqui.")
+
+with aba_prioridades:
+    st.write(
+        "O que o sistema acha bom você olhar agora. **Só pedidos.** "
+        "Clique na pergunta para ver as OPs.")
+    if not lista_prioridades:
+        st.success("Nenhum pedido precisa de atenção agora.")
+    mostradas = lista_prioridades
+    if len(lista_prioridades) > 6 and not st.toggle(
+            f"Mostrar todas ({len(lista_prioridades)})"):
+        mostradas = lista_prioridades[:6]
+    esquerda, direita = st.columns(2)
+    for posicao, item in enumerate(mostradas):
+        coluna = esquerda if posicao % 2 == 0 else direita
+        with coluna.container(border=True):
+            st.html(estilo.prioridade(item))
+            respostas = prioridades.responder(item, sem_marca, hoje)
+            quantas = prioridades.contar(len(respostas), "OP", "OPs")
+            with st.expander(f"{item['pergunta'].capitalize()} ({quantas})"):
+                mostrar_tabela(respostas, CAMPOS_RESPOSTA)
 
 with aba_acoes:
     st.write("Use aqui para anotar várias OPs de uma vez ou uma OP já encerrada.")

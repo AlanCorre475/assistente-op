@@ -11,7 +11,7 @@ import regras
 
 app = api.app
 
-ETAPAS = [regras.ETAPA_FINAL] + list(regras.ETAPAS.values())
+ETAPAS = list(regras.ETAPAS.values())
 
 CORES = {
     "Atrasada": "#c62828",
@@ -26,30 +26,34 @@ MODELO = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ordens de produção</title>
 <style>
-body {{ font-family: Segoe UI, Arial, sans-serif; margin: 24px; color: #222; }}
-h1 {{ font-size: 24px; margin: 0 0 4px; }}
+body {{ font-family: Segoe UI, Arial, sans-serif; margin: 24px; color: #333; background: #f7f7f7; }}
+header {{ background: #434343; border-left: 10px solid #ec7006; border-radius: 10px;
+          padding: 14px 20px; }}
+h1 {{ font-size: 24px; margin: 0 0 4px; color: white; }}
 h2 {{ font-size: 14px; margin: 10px 0 6px; }}
-p {{ color: #555; margin: 0 0 16px; }}
+p {{ color: #e6e6e6; margin: 0; }}
 .botao {{ display: inline-block; padding: 8px 14px; margin: 0 6px 8px 0; color: #222;
-          border: 1px solid #bbb; border-radius: 6px; text-decoration: none; }}
-.escolhido {{ background: #222; border-color: #222; color: white; }}
+          background: white; border: 1px solid #bbb; border-radius: 6px; text-decoration: none; }}
+.escolhido {{ background: #c75b00; border-color: #c75b00; color: white; }}
 .tabela {{ overflow-x: auto; }}
-table {{ border-collapse: collapse; width: 100%; max-width: 900px; margin-top: 10px; }}
+table {{ background: white; border-collapse: collapse; width: 100%; max-width: 900px; margin-top: 10px; }}
 th, td {{ text-align: left; padding: 9px 12px; border-bottom: 1px solid #ddd; white-space: nowrap; }}
 th {{ background: #f2f2f2; }}
 .numero {{ text-align: right; }}
 </style>
 </head>
 <body>
+<header>
 <h1>Ordens de produção</h1>
 <p>Dados inventados. Clique para filtrar.</p>
+</header>
 <h2>Prazo</h2>
 {situacoes}
 <h2>Etapa</h2>
 {etapas}
 <div class="tabela">
 <table>
-<tr><th>OP</th><th>Produto</th><th>Etapa</th><th class="numero">Faltam</th><th>Entrega</th><th>Prazo</th></tr>
+<tr><th>OP</th><th>Pedido</th><th>Produto</th><th>Etapa</th><th class="numero">Faltam</th><th>Entrega</th><th>Prazo</th></tr>
 {linhas}
 </table>
 </div>
@@ -81,6 +85,7 @@ def montar_botoes(campo, valores, filtro):
 
 def montar_linha(op):
     return (f"<tr><td>{html.escape(op['numero'])}</td>"
+            f"<td>{html.escape(op['pedido'])}</td>"
             f"<td>{html.escape(op['produto'])}</td>"
             f"<td>{op['etapa']}</td>"
             f"<td class='numero'>{op['saldo']}</td>"
@@ -97,4 +102,4 @@ def ver_ordens(situacao: str = "", etapa: str = ""):
     return MODELO.format(
         situacoes=montar_botoes("situacao", regras.SITUACOES, filtro),
         etapas=montar_botoes("etapa", ETAPAS, filtro),
-        linhas="\n".join(linhas) or '<tr><td colspan="6">Nenhuma ordem com esse filtro.</td></tr>')
+        linhas="\n".join(linhas) or '<tr><td colspan="7">Nenhuma ordem com esse filtro.</td></tr>')

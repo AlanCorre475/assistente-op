@@ -6,6 +6,9 @@ um LLM que roda no próprio computador.
 
 Python, Streamlit, FastAPI, SQLite, openpyxl e Ollama.
 
+**[Abrir a demonstração](https://assistente-op.streamlit.app)**: roda no navegador, com dados inventados e
+sem o LLM. Se o app estiver dormindo, clique para acordar e espere um pouco.
+
 > Todos os dados deste repositório são inventados. Nenhuma planilha, produto ou ordem real
 > foi publicada.
 
@@ -138,6 +141,16 @@ No Windows, o `preparar.bat` faz essas etapas com dois cliques.
 
 Para usar outro modelo, defina a variável de ambiente `OLLAMA_MODELO`.
 
+## Demonstração na internet
+
+```
+streamlit run demo.py
+```
+
+É a mesma tela, só com dados inventados e com as anotações separadas por visitante. O `app.py` é
+para uma pessoa só, no próprio computador. O passo a passo para publicar está no
+[PUBLICAR.md](PUBLICAR.md).
+
 ## API
 
 ```
@@ -204,6 +217,8 @@ Os testes não precisam do Ollama.
 | Arquivo | O que faz |
 |---|---|
 | `app.py` | Tela |
+| `demo.py` | Demonstração para a internet |
+| `visitante.py` | Separa o banco de cada visitante na demonstração |
 | `estilo.py` | Cores e visual da tela |
 | `prioridades.py` | O que olhar primeiro |
 | `api.py` | API |

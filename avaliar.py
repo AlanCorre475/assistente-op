@@ -74,6 +74,9 @@ def igual(recebido, esperado):
     # "atrasada" e "1 dia ou mais de atraso" querem dizer a mesma coisa
     recebido, esperado = dict(recebido), {**perguntas.filtro_vazio(), **esperado}
     for filtro in (recebido, esperado):
+        # "corte ou costura" e "costura ou corte" sao a mesma resposta
+        for campo in perguntas.LISTAS:
+            filtro[campo] = sorted(filtro[campo])
         if filtro["atraso_minimo"] is not None:
             filtro["atraso_minimo"] = max(1, filtro["atraso_minimo"])
             filtro["situacoes"] = [s for s in filtro["situacoes"] if s != "Atrasada"]

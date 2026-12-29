@@ -27,6 +27,13 @@ class TestPerguntasNovas(unittest.TestCase):
                     self.assertLessEqual(set(esperado.get(campo, [])), set(aceitos))
 
 
+class TestIgual(unittest.TestCase):
+    def test_a_ordem_da_lista_nao_importa(self):
+        recebido = {**perguntas.filtro_vazio(), "etapas": ["Colagem", "Cravamento"]}
+        self.assertTrue(avaliar.igual(recebido, {"etapas": ["Cravamento", "Colagem"]}))
+        self.assertFalse(avaliar.igual(recebido, {"etapas": ["Cravamento"]}))
+
+
 class TestComparar(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, perguntas, "MODELO", perguntas.MODELO)

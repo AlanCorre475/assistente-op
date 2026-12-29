@@ -52,38 +52,35 @@ pergunta -> LLM -> filtro em JSON -> validação -> o código filtra as OPs -> t
 
 ### Quanto ele acerta
 
-**Perguntas novas.** O `perguntas_novas.py` tem 40 perguntas escritas antes de olhar as regras do
-`perguntas.py`, e o código não foi ajustado depois de ver os erros. Medição de 29/12/2026:
+O `perguntas_novas.py` tem 40 perguntas escritas antes de olhar as regras do `perguntas.py`, e o
+código não foi ajustado depois de ver os erros. Medição de 29/12/2026, em 4 núcleos e sem placa de
+vídeo:
 
-| Perguntas novas | Só o código |
-|---|---|
-| Etapa e prazo (14) | 6 |
-| Pedido e caminhão (9) | 8 |
-| Motivo e ação (11) | 6 |
-| Busca e fora do assunto (6) | 3 |
-| **Total (40)** | **23** |
+| Perguntas novas | Só o código | `qwen2.5:1.5b` (atual) | `qwen2.5:7b` |
+|---|---|---|---|
+| Etapa e prazo (14) | 6 | 8 | 11 |
+| Pedido e caminhão (9) | 8 | 8 | 8 |
+| Motivo e ação (11) | 6 | 7 | 6 |
+| Busca e fora do assunto (6) | 3 | 6 | 6 |
+| **Total (40)** | **23** | **29** | **31** |
+| Segundos por pergunta | menos de 0,1 | 2,5 | 8,8 |
 
-Sem o LLM, o código erra mais quando a frase foge das palavras que ele conhece ("passou do prazo",
-"uma semana") e quando precisa achar um produto ou uma OP pelo número. Os modelos `qwen2.5:1.5b`
-(o atual) e `qwen2.5:7b` ainda não foram medidos com estas perguntas. Para medir os três:
+- O LLM ajuda: são 6 acertos a mais com o modelo atual, principalmente para achar produto e OP pelo
+  número.
+- O modelo maior acertou só 2 a mais e demorou mais de 3 vezes o tempo. Com 40 perguntas, essa
+  diferença é pequena para dizer que ele é melhor.
+- Os motivos são reconhecidos só pelo código, então trocar o modelo não corrige frases como "o
+  rodízio não chegou".
+
+As 33 perguntas do `avaliar.py` serviram para ajustar o código. Nelas, o mesmo `qwen2.5:1.5b` acerta
+33 de 33, e só o código acerta 28. A nota que vale é a das perguntas novas.
+
+Como o assistente erra, a tela sempre mostra "Entendi assim". Para repetir a comparação:
 
 ```
-ollama pull qwen2.5:1.5b
 ollama pull qwen2.5:7b
 python avaliar.py --comparar
 ```
-
-**Perguntas usadas para ajustar o código.** São as 33 do `avaliar.py`, medidas com o `qwen2.5:1.5b`
-em 24/12/2026, antes dos últimos ajustes. As correções foram feitas olhando estes erros, então
-estas notas são otimistas.
-
-| Versão | 14 primeiras | 19 do dia a dia |
-|---|---|---|
-| Só o LLM, com valores conferidos | 8 | - |
-| Pedido, motivo e caminhão no código | 8 | 10 |
-| Código tira o que o LLM inventa | 12 | 18 |
-
-Como o assistente erra, a tela sempre mostra "Entendi assim".
 
 ## Como rodar
 

@@ -52,8 +52,30 @@ pergunta -> LLM -> filtro em JSON -> validação -> o código filtra as OPs -> t
 
 ### Quanto ele acerta
 
-O `avaliar.py` mede os acertos com o modelo de verdade (`qwen2.5:1.5b`), em 33 perguntas. Medição de 24/12/2026, antes dos
-últimos ajustes.
+**Perguntas novas.** O `perguntas_novas.py` tem 40 perguntas escritas antes de olhar as regras do
+`perguntas.py`, e o código não foi ajustado depois de ver os erros. Medição de 29/12/2026:
+
+| Perguntas novas | Só o código |
+|---|---|
+| Etapa e prazo (14) | 6 |
+| Pedido e caminhão (9) | 8 |
+| Motivo e ação (11) | 6 |
+| Busca e fora do assunto (6) | 3 |
+| **Total (40)** | **23** |
+
+Sem o LLM, o código erra mais quando a frase foge das palavras que ele conhece ("passou do prazo",
+"uma semana") e quando precisa achar um produto ou uma OP pelo número. Os modelos `qwen2.5:1.5b`
+(o atual) e `qwen2.5:7b` ainda não foram medidos com estas perguntas. Para medir os três:
+
+```
+ollama pull qwen2.5:1.5b
+ollama pull qwen2.5:7b
+python avaliar.py --comparar
+```
+
+**Perguntas usadas para ajustar o código.** São as 33 do `avaliar.py`, medidas com o `qwen2.5:1.5b`
+em 24/12/2026, antes dos últimos ajustes. As correções foram feitas olhando estes erros, então
+estas notas são otimistas.
 
 | Versão | 14 primeiras | 19 do dia a dia |
 |---|---|---|
@@ -61,8 +83,7 @@ O `avaliar.py` mede os acertos com o modelo de verdade (`qwen2.5:1.5b`), em 33 p
 | Pedido, motivo e caminhão no código | 8 | 10 |
 | Código tira o que o LLM inventa | 12 | 18 |
 
-As correções foram feitas olhando estes erros, então o acerto com perguntas novas deve ser menor.
-Por isso a tela sempre mostra "Entendi assim", e o `avaliar.py` mostra também a nota sem o LLM.
+Como o assistente erra, a tela sempre mostra "Entendi assim".
 
 ## Como rodar
 
@@ -133,6 +154,7 @@ Os testes não precisam do Ollama.
 | `validacao.py` | Confere datas e situações antes de salvar |
 | `imprimir.py` | Excel da tabela, pronto para imprimir |
 | `perguntas.py` | Pergunta, filtro e validação |
-| `avaliar.py` | Mede os acertos do modelo |
+| `avaliar.py` | Mede os acertos e compara modelos |
+| `perguntas_novas.py` | Perguntas de avaliação que não serviram para ajustar o código |
 | `questionario.py` | Excel para a produção |
 | `gerar_dados.py` | Cria as OPs inventadas |

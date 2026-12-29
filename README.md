@@ -6,6 +6,9 @@ um LLM que roda no próprio computador.
 
 Python, Streamlit, FastAPI, SQLite, openpyxl e Ollama.
 
+**[Abrir a demonstração](https://assistente-op-gyrltcmhrcwodwvwybw2av.streamlit.app)**: roda no navegador, com dados inventados e
+sem o LLM. Se o app estiver dormindo, clique para acordar e espere um pouco.
+
 > Todos os dados deste repositório são inventados. Nenhuma planilha, produto ou ordem real
 > foi publicada.
 

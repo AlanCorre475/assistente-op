@@ -91,6 +91,13 @@ CERTEZA = {
         "Excluída": r"\bexclu",
         "Finalizada": r"\bfinaliz",
         "Cobrei a produção": r"\bcobr"}}
+# pergunta composta: pede explicacao ou o que fazer primeiro. Vai para o agente.py
+PEDE_EXPLICACAO = r"\b(por ?que|expli(ca|que|car))\b"
+PEDE_PRIORIDADE = (r"\b(primeiro|prioridades?|priorizar|por onde (eu )?comec"
+                   r"|o que (eu )?(faco|fazer|ataco|resolvo))")
+# "por que o ceu e azul?" pede explicacao, mas nao e sobre as OPs
+ASSUNTO = (r"\b(ops?\b|orde[mn]|pedido|atras|vencid|estoque|caminhao|cost|cort|cola|crav"
+           r"|mont|produ[cz]|apont|\d{6}\b|\d{11}\b)")
 # palavras que o programa conhece, para corrigir erro de digitacao
 CONHECIDAS = [
     "pedido", "estoque", "caminhao", "proximo", "ultimo", "motivo", "prazo", "atraso",
@@ -152,20 +159,21 @@ def montar_conversa(pergunta):
     return conversa
 
 
-def perguntar_ao_modelo(pergunta):
-    # devolve o texto do modelo. ConnectionError = Ollama desligado ou sem o modelo
+def conversar(mensagens, **opcoes):
+    # devolve a mensagem do modelo. opcoes: "format" ou "tools", do jeito que o Ollama espera.
+    # ConnectionError = Ollama desligado ou sem o modelo
     pedido = urllib.request.Request(
         ENDERECO + "/api/chat",
         data=json.dumps({
             "model": MODELO,
-            "messages": montar_conversa(pergunta),
-            "format": FORMATO,
+            "messages": mensagens,
             "stream": False,
-            "options": {"temperature": 0}}).encode("utf-8"),
+            "options": {"temperature": 0},
+            **opcoes}).encode("utf-8"),
         headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(pedido, timeout=120) as resposta:
-            return json.load(resposta)["message"]["content"]
+            return json.load(resposta)["message"]
     except urllib.error.HTTPError as erro:
         raise ConnectionError(
             f"O Ollama respondeu com erro {erro.code}. O modelo {MODELO} foi baixado? "
@@ -173,6 +181,11 @@ def perguntar_ao_modelo(pergunta):
     except (urllib.error.URLError, TimeoutError) as erro:
         raise ConnectionError(
             "Não consegui falar com o Ollama. Ele está instalado e aberto?") from erro
+
+
+def perguntar_ao_modelo(pergunta):
+    # devolve o filtro em texto, do jeito que o modelo escreveu
+    return conversar(montar_conversa(pergunta), format=FORMATO)["content"]
 
 
 def validar(texto):
@@ -255,6 +268,21 @@ def corrigir(pergunta):
                 limpa = parecidas[0]
         palavras.append(limpa)
     return " ".join(palavras)
+
+
+def achar_numeros(texto):
+    # numeros de pedido ou ordem (6 digitos) e de OP (11), sem repetir
+    return list(dict.fromkeys(re.findall(r"\b(?:\d{11}|\d{6})\b", texto)))
+
+
+def eh_composta(pergunta):
+    # um filtro nao responde "por que atrasou" nem "o que faco primeiro"
+    texto = corrigir(pergunta)
+    if re.search(PEDE_PRIORIDADE, texto):
+        return True
+    if re.search(PEDE_EXPLICACAO, texto) and re.search(ASSUNTO, texto):
+        return True
+    return "pedido" in texto and len(achar_numeros(texto)) > 1
 
 
 def achar_dias(texto):

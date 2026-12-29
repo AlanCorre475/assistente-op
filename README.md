@@ -33,12 +33,16 @@ por linha.
 - Guarda as perguntas mais usadas, para repetir com um clique.
 - Responde perguntas como "quais OPs de costura estão atrasadas há mais de 2 dias?".
 - Tem uma API para outros programas consultarem as ordens.
+- **Agente na API:** responde perguntas compostas, como "por que o pedido 700108 atrasou e o que
+  faço primeiro?".
 
 ## Como o LLM é usado
 
 ```
 pergunta -> LLM -> filtro em JSON -> validação -> o código filtra as OPs -> tabela
 ```
+
+Nas perguntas simples:
 
 - O LLM **não vê a planilha e não calcula nada**: só transforma a pergunta em filtro.
 - O que tem palavra certa (pedido, estoque, caminhão, chassi) é código comum: não depende do LLM.
@@ -49,6 +53,37 @@ pergunta -> LLM -> filtro em JSON -> validação -> o código filtra as OPs -> t
 - A resposta segue um formato fixo (JSON Schema) e o código descarta valor que não existe.
 - A tela mostra "Entendi assim: ...", para a pessoa conferir antes de confiar.
 - As datas e as regras são código comum, com testes. O LLM fica só onde há linguagem.
+
+### Agente para perguntas compostas
+
+Um filtro não responde "por que atrasou?" nem "o que faço primeiro?". Quando a pergunta pede uma
+explicação ou uma prioridade, o `POST /perguntas` chama o `agente.py`:
+
+```
+pergunta -> LLM escolhe as consultas -> validação -> regras.py e prioridades.py calculam
+         -> LLM escolhe os detalhes -> o código escreve a resposta
+```
+
+| Ferramenta | O que consulta |
+|---|---|
+| `consultar_numero` | Um pedido, ordem ou OP: atraso, etapa que segura, apontamento esquecido |
+| `ver_prioridades` | O que olhar primeiro |
+| `ver_caminhao` | O que precisa ir no próximo caminhão |
+| `buscar_ordens` | OPs de uma etapa ou situação |
+| `ver_apontamentos_esquecidos` | OPs abertas que já devem estar prontas |
+
+O que impede uma invenção de chegar na resposta:
+
+- **O texto do LLM nunca é mostrado.** Ele devolve nomes de ferramentas e códigos de detalhes; cada
+  frase é escrita pelo código, com os números das regras.
+- Um número só é consultado se estiver na pergunta ou no resultado de outra consulta.
+- Etapa e situação passam pela mesma validação e pelo mesmo filtro das perguntas simples.
+- As ferramentas só leem, e o modelo tem no máximo 4 rodadas.
+- Se o LLM esquece algo que está escrito na pergunta (o número do pedido, "primeiro", "caminhão"),
+  o código faz a consulta. O campo `quem` mostra se ela veio do `modelo` ou do `codigo`.
+
+Aqui o LLM vê o resultado das consultas, mas não a planilha inteira. A API não tem os motivos
+anotados na tela, e a resposta avisa isso em vez de supor uma causa.
 
 ### Quanto ele acerta
 
@@ -63,6 +98,10 @@ O `avaliar.py` mede os acertos com o modelo de verdade (`qwen2.5:1.5b`), em 33 p
 
 As correções foram feitas olhando estes erros, então o acerto com perguntas novas deve ser menor.
 Por isso a tela sempre mostra "Entendi assim", e o `avaliar.py` mostra também a nota sem o LLM.
+
+O `avaliar.py` também tem 9 perguntas compostas, que medem se o modelo pede exatamente as consultas
+certas. Só com as palavras, o código acerta 5 de 9. **O modelo ainda não foi medido nelas**: os testes
+usam respostas simuladas.
 
 ## Como rodar
 
@@ -97,7 +136,7 @@ A página de testes fica em `http://localhost:8000/docs`.
 | `GET /saude` | Se a API está ligada |
 | `GET /ordens` | Ordens em aberto, com filtro por `situacao`, `etapa` e `destino` |
 | `GET /ordens/{numero}` | Uma ordem |
-| `POST /perguntas` | Ordens de uma pergunta em português, com o que foi entendido |
+| `POST /perguntas` | Ordens de uma pergunta em português, com o que foi entendido. Nas compostas, também a explicação |
 | `GET /ver` | As mesmas ordens em uma página, para uma pessoa ler |
 
 Exemplo: `GET /ordens?situacao=Atrasada&etapa=Costura`
@@ -107,6 +146,32 @@ Exemplo: `GET /ordens?situacao=Atrasada&etapa=Costura`
 | 404 | A ordem não existe ou já foi encerrada |
 | 422 | O pedido está errado: número fora do formato, etapa que não existe, pergunta não entendida |
 | 503 | O Ollama está desligado |
+
+### Exemplo de pergunta composta
+
+Com a API e o Ollama ligados:
+
+```
+curl -X POST http://localhost:8000/perguntas -H "Content-Type: application/json" -d '{"texto": "por que o pedido 700108 atrasou e o que faço primeiro?"}'
+```
+
+Exemplo do formato (o modelo foi simulado; as datas mudam com o dia e a lista `ordens` foi cortada):
+
+```json
+{
+  "entendido": "número 700108; prioridades",
+  "resposta": "O pedido 700108 está 10 dias atrasado (entrega em 19/12). O que segura agora: Colagem (OP 90000801002, faltam 5). A OP 90000801002 de Colagem pode ser só falta de apontar: uma etapa seguinte já foi apontada. Os motivos anotados não estão nesta consulta: confirme a causa com a produção. O pedido 700108 precisa ficar pronto até o caminhão de terça, 29/12. Prioridade 1 (urgente): Pedido 700108: 10 dias de atraso. É o pedido mais atrasado.",
+  "consultas": [
+    {"ferramenta": "consultar_numero", "argumentos": {"numero": "700108"}, "quem": "modelo"},
+    {"ferramenta": "ver_prioridades", "argumentos": {}, "quem": "codigo"}
+  ],
+  "quantidade": 1,
+  "ordens": ["..."]
+}
+```
+
+`ordens` traz as OPs das consultas por número, etapa, caminhão ou apontamento. As prioridades
+aparecem só no texto.
 
 A API só consulta, sem alterar nada, e usa apenas os dados inventados do `gerar_dados.py`.
 Ela não tem login: foi feita para rodar no próprio computador.
@@ -133,6 +198,7 @@ Os testes não precisam do Ollama.
 | `validacao.py` | Confere datas e situações antes de salvar |
 | `imprimir.py` | Excel da tabela, pronto para imprimir |
 | `perguntas.py` | Pergunta, filtro e validação |
+| `agente.py` | Responde perguntas compostas chamando as regras como ferramentas |
 | `avaliar.py` | Mede os acertos do modelo |
 | `questionario.py` | Excel para a produção |
 | `gerar_dados.py` | Cria as OPs inventadas |

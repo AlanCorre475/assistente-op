@@ -29,7 +29,7 @@ if errorlevel 1 goto erro
 py -m pip install -q -r requirements.txt
 if errorlevel 1 goto erro
 
-echo [4 de 4] Fazendo 33 perguntas. Pode demorar alguns minutos. Nao feche esta janela...
+echo [4 de 4] Fazendo 42 perguntas. Pode demorar alguns minutos. Nao feche esta janela...
 py -u avaliar.py > resultado.txt
 if errorlevel 1 goto erro
 type resultado.txt

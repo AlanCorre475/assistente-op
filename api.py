@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
 
+import agente
 import gerar_dados
 import perguntas
 import regras
@@ -30,12 +31,17 @@ class Pergunta(BaseModel):
     texto: str = Field(min_length=3, max_length=200, examples=["Quais costuras estão atrasadas?"])
 
 
-def carregar_ordens():
-    # usa so dados inventados, criados com base na data de hoje
+def ler_dados():
+    # usa so dados inventados, criados com base na data de hoje.
+    # devolve (todas as OPs, so as abertas com o prazo conferido, a data de hoje)
     agora = datetime.datetime.now()
     planilha = io.BytesIO(gerar_dados.gerar(agora))
     ops = regras.ler_planilha(planilha)
-    return regras.verificar_prazos(ops, agora.date(), DIAS_AVISO)
+    return ops, regras.verificar_prazos(ops, agora.date(), DIAS_AVISO), agora.date()
+
+
+def carregar_ordens():
+    return ler_dados()[1]
 
 
 @app.get("/saude")
@@ -66,16 +72,28 @@ def buscar_ordem(numero: NumeroOP):
     raise HTTPException(404, "Ordem em aberto não encontrada. Confira o número.")
 
 
+def recusar_anotacoes(filtro):
+    if filtro["acoes"] or filtro["motivos"] or filtro["sem_motivo"]:
+        raise HTTPException(422, "A API não tem as anotações. Pergunte sobre etapa, prazo ou número.")
+
+
 @app.post("/perguntas")
 def perguntar(pergunta: Pergunta):
-    # o LLM so transforma a pergunta em filtro. Quem procura as ordens e o codigo
+    # pergunta simples: o LLM so transforma em filtro, e o codigo procura as ordens.
+    # pergunta composta ("por que atrasou e o que faço primeiro?"): vai para o agente
+    hoje = datetime.date.today()
     try:
-        filtro = perguntas.entender(pergunta.texto, datetime.date.today())
+        if perguntas.eh_composta(pergunta.texto):
+            recusar_anotacoes(
+                perguntas.completar(pergunta.texto, perguntas.filtro_vazio(), hoje))
+            resposta = agente.responder(pergunta.texto, *ler_dados())
+            if resposta:
+                return resposta
+        filtro = perguntas.entender(pergunta.texto, hoje)
     except ConnectionError as erro:
         raise HTTPException(503, str(erro))
 
-    if filtro["acoes"] or filtro["motivos"] or filtro["sem_motivo"]:
-        raise HTTPException(422, "A API não tem as anotações. Pergunte sobre etapa, prazo ou número.")
+    recusar_anotacoes(filtro)
     entendido = perguntas.descrever(filtro)
     if not entendido:
         raise HTTPException(422, "Não entendi a pergunta. Tente citar a etapa ou o prazo.")

@@ -7,6 +7,7 @@ import json
 import random
 import threading
 import unittest
+from unittest import mock
 
 import acoes
 import avaliar
@@ -228,6 +229,16 @@ class TestOllama(unittest.TestCase):
         self.assertEqual(caminho, "/api/chat")
         self.assertEqual(pedido["messages"][-1]["content"], "tudo do corte")
         self.assertEqual(pedido["format"], perguntas.FORMATO)
+
+    def test_conversar_manda_as_ferramentas(self):
+        with mock.patch("urllib.request.urlopen") as abrir:
+            abrir.return_value.__enter__.return_value = io.BytesIO(
+                b'{"message": {"content": "", "tool_calls": []}}')
+            mensagem = perguntas.conversar([{"role": "user", "content": "oi"}], tools=["x"])
+        self.assertEqual(mensagem, {"content": "", "tool_calls": []})
+        corpo = json.loads(abrir.call_args.args[0].data)
+        self.assertEqual(corpo["tools"], ["x"])
+        self.assertFalse(corpo["stream"])
 
     def test_ollama_desligado_avisa(self):
         perguntas.ENDERECO = "http://127.0.0.1:9"

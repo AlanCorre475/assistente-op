@@ -88,6 +88,23 @@ CASOS_COMPOSTOS = [
      [("buscar_ordens", {"etapas": ["Corte"], "situacoes": ["Atrasada"]}),
       ("ver_caminhao", {})])]
 
+# Escritas depois do agente pronto e medidas uma vez, sem mexer nele por causa delas:
+# mostram melhor o acerto com pergunta nova
+CASOS_COMPOSTOS_NOVOS = [
+    ("me explica o que aconteceu com o pedido 700156",
+     [("consultar_numero", {"numero": "700156"})]),
+    ("por que o pedido 700165 está travado e ele entra no caminhão?",
+     [("consultar_numero", {"numero": "700165"}), ("ver_caminhao", {})]),
+    ("cheguei agora na fábrica, por onde começo?", [("ver_prioridades", {})]),
+    ("por que tem ordem pronta que ninguém deu baixa?", [("ver_apontamentos_esquecidos", {})]),
+    ("a cadeira foi entregue, por que a OP não fechou?", [("ver_apontamentos_esquecidos", {})]),
+    ("quem está pior, o pedido 700199 ou o pedido 700154?",
+     [("consultar_numero", {"numero": "700199"}), ("consultar_numero", {"numero": "700154"})]),
+    ("por que o cravamento vive atrasado?",
+     [("buscar_ordens", {"etapas": ["Cravamento"], "situacoes": ["Atrasada"]})]),
+    ("explica a OP 90010801002 e me diz a prioridade do dia",
+     [("consultar_numero", {"numero": "90010801002"}), ("ver_prioridades", {})])]
+
 
 def igual(recebido, esperado):
     # "atrasada" e "1 dia ou mais de atraso" querem dizer a mesma coisa
@@ -127,6 +144,12 @@ def igual_composta(recebidas, esperadas):
             and all(consulta in recebidas for consulta in esperadas))
 
 
+def com_o_codigo(pergunta, consultas):
+    # o que a pessoa recebe: o codigo completa o que o modelo esqueceu
+    certas = agente.consultas_certas(pergunta)
+    return consultas + [consulta for consulta in certas if consulta not in consultas]
+
+
 def consultas_do_modelo(pergunta):
     # so o que o modelo pediu e passou na validacao, sem a ajuda do codigo
     agora = datetime.datetime.combine(HOJE, datetime.time(8))
@@ -135,28 +158,31 @@ def consultas_do_modelo(pergunta):
     return [(c["ferramenta"], c["argumentos"]) for c in agente.investigar(pergunta, base)]
 
 
-def medir_compostas():
-    print("--- Compostas (agente)")
-    certas = 0
+def medir_compostas(nome, casos):
+    print(f"--- {nome}")
+    certas = juntos = 0
     inicio = time.time()
-    for pergunta, esperadas in CASOS_COMPOSTOS:
+    for pergunta, esperadas in casos:
         recebidas = consultas_do_modelo(pergunta)
         acertou = igual_composta(recebidas, esperadas)
         certas += acertou
+        juntos += igual_composta(com_o_codigo(pergunta, recebidas), esperadas)
         print("OK  " if acertou else "ERRO", pergunta)
         if not acertou:
             print("     consultou:", recebidas or "nada")
-    segundos = (time.time() - inicio) / len(CASOS_COMPOSTOS)
-    so_codigo = sum(igual_composta(agente.consultas_certas(p), e) for p, e in CASOS_COMPOSTOS)
-    print(f"Sem o LLM, so com o codigo: {so_codigo} de {len(CASOS_COMPOSTOS)}")
-    print(f"{perguntas.MODELO}: {certas} de {len(CASOS_COMPOSTOS)} certas, "
+    segundos = (time.time() - inicio) / len(casos)
+    so_codigo = sum(igual_composta(agente.consultas_certas(p), e) for p, e in casos)
+    print(f"Sem o LLM, so com o codigo: {so_codigo} de {len(casos)}")
+    print(f"O modelo com o codigo: {juntos} de {len(casos)}")
+    print(f"{perguntas.MODELO}: {certas} de {len(casos)} certas, "
           f"{segundos:.1f} s por pergunta")
 
 
 def main():
     medir("As 14 de antes", CASOS)
     medir("Do dia a dia do PCP", CASOS_PCP)
-    medir_compostas()
+    medir_compostas("Compostas (agente)", CASOS_COMPOSTOS)
+    medir_compostas("Compostas novas (agente)", CASOS_COMPOSTOS_NOVOS)
 
 
 if __name__ == "__main__":

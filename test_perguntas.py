@@ -230,15 +230,15 @@ class TestOllama(unittest.TestCase):
         self.assertEqual(pedido["messages"][-1]["content"], "tudo do corte")
         self.assertEqual(pedido["format"], perguntas.FORMATO)
 
-    def test_conversar_manda_as_ferramentas(self):
+    def test_conversar_limita_o_tamanho_da_resposta(self):
+        # sem limite, o qwen2.5:1.5b as vezes repete sem parar ate estourar o tempo
         with mock.patch("urllib.request.urlopen") as abrir:
             abrir.return_value.__enter__.return_value = io.BytesIO(
-                b'{"message": {"content": "", "tool_calls": []}}')
-            mensagem = perguntas.conversar([{"role": "user", "content": "oi"}], tools=["x"])
-        self.assertEqual(mensagem, {"content": "", "tool_calls": []})
+                b'{"message": {"content": "oi"}}')
+            mensagem = perguntas.conversar([{"role": "user", "content": "oi"}])
+        self.assertEqual(mensagem, {"content": "oi"})
         corpo = json.loads(abrir.call_args.args[0].data)
-        self.assertEqual(corpo["tools"], ["x"])
-        self.assertFalse(corpo["stream"])
+        self.assertGreater(corpo["options"]["num_predict"], 0)
 
     def test_ollama_desligado_avisa(self):
         perguntas.ENDERECO = "http://127.0.0.1:9"

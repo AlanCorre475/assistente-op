@@ -78,9 +78,11 @@ O que impede uma invenção de chegar na resposta:
   frase é escrita pelo código, com os números das regras.
 - Um número só é consultado se estiver na pergunta ou no resultado de outra consulta.
 - Etapa e situação passam pela mesma validação e pelo mesmo filtro das perguntas simples.
-- As ferramentas só leem, e o modelo tem no máximo 4 rodadas.
-- Se o LLM esquece algo que está escrito na pergunta (o número do pedido, "primeiro", "caminhão"),
-  o código faz a consulta. O campo `quem` mostra se ela veio do `modelo` ou do `codigo`.
+- A escolha segue um JSON Schema que só oferece ferramentas que existem e números já vistos. Com o
+  `tools` do Ollama, o `qwen2.5:1.5b` acertou só 1 de 9: quase nunca chamava uma ferramenta.
+- As ferramentas só leem, e o modelo tem no máximo 3 rodadas.
+- Se o LLM esquece algo que está escrito na pergunta (o número do pedido, "primeiro",
+  "caminhão", "costura atrasada"), o código faz a consulta. O campo `quem` mostra se ela veio do `modelo` ou do `codigo`.
 
 Aqui o LLM vê o resultado das consultas, mas não a planilha inteira. A API não tem os motivos
 anotados na tela, e a resposta avisa isso em vez de supor uma causa.
@@ -99,9 +101,22 @@ O `avaliar.py` mede os acertos com o modelo de verdade (`qwen2.5:1.5b`), em 33 p
 As correções foram feitas olhando estes erros, então o acerto com perguntas novas deve ser menor.
 Por isso a tela sempre mostra "Entendi assim", e o `avaliar.py` mostra também a nota sem o LLM.
 
-O `avaliar.py` também tem 9 perguntas compostas, que medem se o modelo pede exatamente as consultas
-certas. Só com as palavras, o código acerta 5 de 9. **O modelo ainda não foi medido nelas**: os testes
-usam respostas simuladas.
+Em 29/12/2026, com o código atual, o modelo acertou as 33 (sem ele, o código acerta 28).
+
+Nas perguntas compostas, acertar é pedir exatamente as consultas certas:
+
+| Quem escolhe as consultas | 9 usadas para ajustar | 8 novas |
+|---|---|---|
+| Só o código, pelas palavras | 7 | 6 |
+| Só o `qwen2.5:1.5b` | 3 | 5 |
+| **`qwen2.5:1.5b` com o código (o que a API usa)** | **8** | **7** |
+| Só o `qwen2.5:3b` | 4 | 6 |
+| `qwen2.5:3b` com o código | 5 | 6 |
+
+As 8 novas foram escritas com o agente pronto e não serviram para ajustar nada. O modelo pequeno
+costuma pedir só uma consulta quando a pergunta pede duas, e o código completa. Onde ele ajuda é em
+"por que tem ordem pronta que ninguém deu baixa?", que não tem palavra certa para procurar. São
+poucas perguntas: a diferença de uma ou duas não prova que um jeito é melhor.
 
 ## Como rodar
 
@@ -155,12 +170,12 @@ Com a API e o Ollama ligados:
 curl -X POST http://localhost:8000/perguntas -H "Content-Type: application/json" -d '{"texto": "por que o pedido 700108 atrasou e o que faço primeiro?"}'
 ```
 
-Exemplo do formato (o modelo foi simulado; as datas mudam com o dia e a lista `ordens` foi cortada):
+Resposta de 29/12/2026 com o `qwen2.5:1.5b` (as datas mudam com o dia, e a lista `ordens` foi cortada):
 
 ```json
 {
   "entendido": "número 700108; prioridades",
-  "resposta": "O pedido 700108 está 10 dias atrasado (entrega em 19/12). O que segura agora: Colagem (OP 90000801002, faltam 5). A OP 90000801002 de Colagem pode ser só falta de apontar: uma etapa seguinte já foi apontada. Os motivos anotados não estão nesta consulta: confirme a causa com a produção. O pedido 700108 precisa ficar pronto até o caminhão de terça, 29/12. Prioridade 1 (urgente): Pedido 700108: 10 dias de atraso. É o pedido mais atrasado.",
+  "resposta": "O pedido 700108 está 10 dias atrasado (entrega em 19/12). O que segura agora: Colagem (OP 90000801002, faltam 5). A OP 90000801002 de Colagem pode ser só falta de apontar: uma etapa seguinte já foi apontada. Os motivos anotados não estão nesta consulta: confirme a causa com a produção. Etapas em aberto: Colagem. O pedido 700108 precisa ficar pronto até o caminhão de terça, 29/12. Prioridade 1 (urgente): Pedido 700108: 10 dias de atraso. É o pedido mais atrasado. Prioridade 2 (urgente): Caminhão de terça, 29/12: 12 pedidos em aberto. Precisam ficar prontos até lá. Pedidos: 700108, 700114, 700115, 700120 e mais 8.",
   "consultas": [
     {"ferramenta": "consultar_numero", "argumentos": {"numero": "700108"}, "quem": "modelo"},
     {"ferramenta": "ver_prioridades", "argumentos": {}, "quem": "codigo"}

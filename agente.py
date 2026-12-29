@@ -13,16 +13,15 @@ import prioridades
 import regras
 
 # quantas vezes o modelo pode pedir consultas antes de o codigo encerrar
-MAX_RODADAS = 4
+MAX_RODADAS = 3
 QUANTAS_PRIORIDADES = 3
 
 # ops: a planilha inteira. prazos: so as abertas, com situacao e dias
 Base = namedtuple("Base", "ops prazos hoje")
 
-INSTRUCOES = """Voce ajuda o PCP de uma fabrica a entender atrasos e prioridades.
-Use as ferramentas para buscar o que a pergunta pede. Se ela pede duas coisas, use duas ferramentas.
-Use so numeros que estao na pergunta ou no resultado de uma ferramenta.
-Quando ja tiver o que precisa, responda apenas: pronto."""
+CONTINUAR = """
+
+Falta alguma consulta para responder a pergunta? Se nao falta, devolva a lista vazia."""
 
 INSTRUCOES_ESCOLHA = """Escolha os detalhes que ajudam a responder a pergunta.
 Devolva os codigos deles em "fatos". Se nenhum ajuda, devolva a lista vazia."""
@@ -174,33 +173,66 @@ FERRAMENTAS = {
     "consultar_numero": {
         "funcao": consultar_numero,
         "descricao": "Explica um pedido, ordem ou OP: se atrasou, que etapa segura e o motivo.",
-        "campos": {"numero": {"type": "string", "description": "6 ou 11 digitos"}},
-        "obrigatorios": ["numero"]},
+        # os numeros aceitos mudam a cada pergunta: entram no montar_formato
+        "campos": {}},
     "ver_prioridades": {
         "funcao": ver_prioridades,
         "descricao": "Diz o que fazer primeiro: os pedidos mais urgentes da fabrica.",
-        "campos": {}, "obrigatorios": []},
+        "campos": {}},
     "ver_caminhao": {
         "funcao": ver_caminhao,
         "descricao": "Diz quais pedidos precisam ficar prontos para o proximo caminhao.",
-        "campos": {}, "obrigatorios": []},
+        "campos": {}},
     "buscar_ordens": {
         "funcao": buscar_ordens,
         "descricao": "Conta as OPs abertas de uma etapa ou situacao, sem precisar de numero.",
-        "campos": {"etapas": lista_de(perguntas.ETAPAS), "situacoes": lista_de(regras.SITUACOES)},
-        "obrigatorios": []},
+        "campos": {"etapas": lista_de(perguntas.ETAPAS), "situacoes": lista_de(regras.SITUACOES)}},
     "ver_apontamentos_esquecidos": {
         "funcao": ver_apontamentos_esquecidos,
         "descricao": "Acha OPs que continuam abertas no sistema mas ja devem estar prontas.",
-        "campos": {}, "obrigatorios": []}}
+        "campos": {}}}
 
 
-def descrever_ferramentas():
-    # o formato que o Ollama espera em "tools"
-    return [{"type": "function", "function": {
-        "name": nome, "description": f["descricao"],
-        "parameters": {"type": "object", "properties": f["campos"],
-                       "required": f["obrigatorios"]}}} for nome, f in FERRAMENTAS.items()]
+INSTRUCOES = """Voce escolhe quais consultas respondem a pergunta sobre ordens de producao (OPs).
+Nao responda a pergunta. Se ela pede duas coisas, escolha duas consultas.
+
+Consultas:
+""" + "\n".join(f"- {nome}: {f['descricao']}" for nome, f in FERRAMENTAS.items())
+
+# exemplos mostrados ao modelo antes da pergunta. Nao podem estar no avaliar.py
+EXEMPLOS = [
+    ("por que o pedido 700150 está parado?",
+     [("consultar_numero", {"numero": "700150"})]),
+    ("o que priorizar hoje, e por que o pedido 700131 não foi entregue?",
+     [("ver_prioridades", {}), ("consultar_numero", {"numero": "700131"})]),
+    ("compara a ordem 900020 com a ordem 900031",
+     [("consultar_numero", {"numero": "900020"}), ("consultar_numero", {"numero": "900031"})]),
+    ("por que a espuma aparece pendente se a peça está pronta?",
+     [("ver_apontamentos_esquecidos", {})]),
+    ("explica os atrasos da colagem e o que tem para o caminhão",
+     [("buscar_ordens", {"etapas": ["Colagem"], "situacoes": ["Atrasada"]}),
+      ("ver_caminhao", {})])]
+
+
+def escrever_consultas(consultas):
+    lista = [{"ferramenta": nome, **argumentos} for nome, argumentos in consultas]
+    return json.dumps({"consultas": lista}, ensure_ascii=False)
+
+
+def montar_formato(vistos):
+    # o modelo e obrigado a escolher uma ferramenta que existe e um numero ja visto.
+    # Com o "tools" do Ollama, o qwen2.5:1.5b quase nunca chamava uma ferramenta
+    opcoes = []
+    for nome, ferramenta in FERRAMENTAS.items():
+        campos = dict(ferramenta["campos"])
+        if nome == "consultar_numero":
+            if not vistos:
+                continue
+            campos = {"numero": {"type": "string", "enum": sorted(vistos)}}
+        opcoes.append({"type": "object", "required": ["ferramenta", *campos],
+                       "properties": {"ferramenta": {"type": "string", "enum": [nome]}, **campos}})
+    return {"type": "object", "required": ["consultas"], "properties": {
+        "consultas": {"type": "array", "maxItems": 4, "items": {"anyOf": opcoes}}}}
 
 
 # ---------------- VALIDACAO ----------------
@@ -208,21 +240,18 @@ def descrever_ferramentas():
 def validar_chamada(chamada, pergunta, vistos):
     # nunca confia no modelo. Devolve (nome, argumentos, "") ou (None, None, problema)
     # vistos: numeros que estao na pergunta ou em alguma consulta
-    funcao = chamada.get("function") if isinstance(chamada, dict) else None
-    nome = funcao.get("name") if isinstance(funcao, dict) else None
+    nome = chamada.get("ferramenta") if isinstance(chamada, dict) else None
     if not isinstance(nome, str) or nome not in FERRAMENTAS:
         return None, None, "essa ferramenta não existe"
-    recebidos = funcao.get("arguments")
-    recebidos = recebidos if isinstance(recebidos, dict) else {}
 
     if nome == "consultar_numero":
-        numero = str(recebidos.get("numero", "")).strip()
+        numero = str(chamada.get("numero", "")).strip()
         if numero not in vistos:
             return None, None, "esse número não está na pergunta nem nas consultas"
         return nome, {"numero": numero}, ""
     if nome == "buscar_ordens":
         # a mesma validacao e o mesmo filtro contra invencoes das perguntas simples
-        filtro = perguntas.validar(json.dumps(recebidos))
+        filtro = perguntas.validar(json.dumps(chamada))
         perguntas.tirar_inventados(pergunta, perguntas.corrigir(pergunta), filtro)
         argumentos = {c: filtro[c] for c in ("etapas", "situacoes") if filtro[c]}
         if not argumentos:
@@ -241,6 +270,11 @@ def consultas_certas(pergunta):
         certas.append(("ver_prioridades", {}))
     if "caminhao" in texto:
         certas.append(("ver_caminhao", {}))
+    # so a etapa pode ser apenas o assunto. Etapa com atraso e uma busca
+    if not numeros and re.search(perguntas.CERTEZA["situacoes"]["Atrasada"], texto):
+        etapas = [e for e, padrao in perguntas.CERTEZA["etapas"].items() if re.search(padrao, texto)]
+        if etapas:
+            certas.append(("buscar_ordens", {"etapas": etapas, "situacoes": ["Atrasada"]}))
     return certas
 
 
@@ -257,27 +291,40 @@ def ja_feita(consultas, nome, argumentos):
     return any((c["ferramenta"], c["argumentos"]) == (nome, argumentos) for c in consultas)
 
 
+def ler_lista(mensagem, campo):
+    # None = o modelo nao seguiu o formato
+    try:
+        lista = json.loads(mensagem.get("content") or "")[campo]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return None
+    return lista if isinstance(lista, list) else None
+
+
 def investigar(pergunta, base):
-    # o modelo pede consultas ate parar ou ate o limite de rodadas
-    conversa = [{"role": "system", "content": INSTRUCOES}, {"role": "user", "content": pergunta}]
+    # o modelo pede consultas, ve o resultado e pode pedir mais, ate o limite de rodadas
+    conversa = [{"role": "system", "content": INSTRUCOES}]
+    for exemplo, certas in EXEMPLOS:
+        conversa.append({"role": "user", "content": exemplo})
+        conversa.append({"role": "assistant", "content": escrever_consultas(certas)})
+    conversa.append({"role": "user", "content": pergunta})
     vistos = set(perguntas.achar_numeros(pergunta))
     consultas = []
     for _ in range(MAX_RODADAS):
-        mensagem = perguntas.conversar(conversa, tools=descrever_ferramentas())
-        chamadas = mensagem.get("tool_calls")
-        if not isinstance(chamadas, list) or not chamadas:
-            break
-        conversa.append({"role": "assistant", "content": "", "tool_calls": chamadas})
-        for chamada in chamadas:
+        mensagem = perguntas.conversar(conversa, format=montar_formato(vistos))
+        resultados = []
+        for chamada in ler_lista(mensagem, "consultas") or []:
             nome, argumentos, problema = validar_chamada(chamada, pergunta, vistos)
             if problema:
-                texto = f"Recusado: {problema}."
-            elif ja_feita(consultas, nome, argumentos):
-                texto = "Essa consulta já foi feita."
-            else:
+                resultados.append(f"Recusado: {problema}.")
+            elif not ja_feita(consultas, nome, argumentos):
                 texto = consultar(consultas, nome, argumentos, "modelo", base)
                 vistos.update(perguntas.achar_numeros(texto))
-            conversa.append({"role": "tool", "tool_name": nome or "", "content": texto})
+                resultados.append(f"{nome}: {texto}")
+        # sem nada novo nem recusado, o modelo terminou
+        if not resultados:
+            break
+        conversa.append({"role": "assistant", "content": mensagem.get("content") or ""})
+        conversa.append({"role": "user", "content": "\n".join(resultados) + CONTINUAR})
     return consultas
 
 
@@ -293,11 +340,8 @@ def escolher_detalhes(pergunta, detalhes):
         [{"role": "system", "content": INSTRUCOES_ESCOLHA},
          {"role": "user", "content": f"Pergunta: {pergunta}\n\nDetalhes:\n{lista}"}],
         format=formato)
-    try:
-        escolhidos = json.loads(mensagem.get("content") or "")["fatos"]
-    except (json.JSONDecodeError, KeyError, TypeError):
-        return detalhes
-    if not isinstance(escolhidos, list):
+    escolhidos = ler_lista(mensagem, "fatos")
+    if escolhidos is None:
         return detalhes
     validos = [frase for codigo, frase in codigos.items() if codigo in escolhidos]
     # se o modelo so devolveu codigo inventado, melhor mostrar tudo

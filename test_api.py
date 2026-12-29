@@ -97,8 +97,8 @@ class TestPerguntasCompostas(unittest.TestCase):
         pedido = atrasada["pedido"]
         resposta = self.perguntar(
             f"por que o pedido {pedido} atrasou e o que faço primeiro?",
-            {"content": "", "tool_calls": [
-                {"function": {"name": "consultar_numero", "arguments": {"numero": pedido}}}]},
+            {"content": json.dumps(
+                {"consultas": [{"ferramenta": "consultar_numero", "numero": pedido}]})},
             {"content": "Inventei que faltam 999 parafusos."},
             {"content": '{"fatos": []}'})
         self.assertEqual(resposta.status_code, 200)
@@ -120,9 +120,9 @@ class TestPerguntasCompostas(unittest.TestCase):
 
     def test_sem_consulta_volta_para_o_filtro(self):
         resposta = self.perguntar(
-            "por que a costura está atrasada?", {"content": "Não sei."},
-            {"content": json.dumps({"etapas": ["Costura"], "situacoes": ["Atrasada"]})})
-        self.assertEqual(resposta.json()["entendido"], "etapa: Costura; situação: Atrasada")
+            "por que a costura está assim?", {"content": "Não sei."},
+            {"content": json.dumps({"etapas": ["Costura"]})})
+        self.assertEqual(resposta.json()["entendido"], "etapa: Costura")
 
 
 class TestPagina(unittest.TestCase):

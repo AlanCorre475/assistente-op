@@ -39,18 +39,18 @@ def dados(**extras):
 
 
 def chamar(nome, **argumentos):
-    return {"function": {"name": nome, "arguments": argumentos}}
+    return {"ferramenta": nome, **argumentos}
 
 
 def usa(*chamadas):
-    return {"role": "assistant", "content": "", "tool_calls": list(chamadas)}
+    return {"role": "assistant", "content": json.dumps({"consultas": list(chamadas)})}
 
 
 def escolhe(*codigos):
     return {"role": "assistant", "content": json.dumps({"fatos": list(codigos)})}
 
 
-FIM = {"role": "assistant", "content": "Pronto."}
+FIM = usa()
 
 
 class ComModelo(unittest.TestCase):
@@ -91,10 +91,20 @@ class TestResposta(ComModelo):
     def test_o_modelo_ve_o_resultado_da_consulta(self):
         self.responder("por que o pedido 700123 atrasou?",
                        usa(chamar("consultar_numero", numero="700123")), FIM)
-        self.assertTrue(self.pedidos[0][1]["tools"])
-        ultima = self.pedidos[1][0][-1]
-        self.assertEqual((ultima["role"], ultima["tool_name"]), ("tool", "consultar_numero"))
-        self.assertIn("4 dias atrasado", ultima["content"])
+        self.assertIn("4 dias atrasado", self.pedidos[1][0][-1]["content"])
+
+    def test_formato_so_oferece_numeros_ja_vistos(self):
+        self.responder("o que faço primeiro?", usa(chamar("ver_prioridades")), FIM)
+        antes, depois = [json.dumps(opcoes["format"]) for _, opcoes in self.pedidos[:2]]
+        self.assertNotIn("consultar_numero", antes)
+        self.assertIn("700150", depois)
+
+    def test_etapa_atrasada_e_consultada_mesmo_sem_o_modelo(self):
+        resposta = self.responder("a costura está atrasada: o que faço primeiro?", FIM)
+        self.assertIn(
+            {"ferramenta": "buscar_ordens", "quem": "codigo",
+             "argumentos": {"etapas": ["Costura"], "situacoes": ["Atrasada"]}},
+            resposta["consultas"])
 
     def test_o_codigo_consulta_o_que_o_modelo_esqueceu(self):
         resposta = self.responder("por que o pedido 700123 atrasou e o que faço primeiro?", FIM)
@@ -158,13 +168,19 @@ class TestInvencoes(ComModelo):
         estranhas = [
             chamar("apagar_tudo"), chamar("consultar_numero"),
             chamar("consultar_numero", numero=["700123"]), chamar("buscar_ordens"),
-            chamar("buscar_ordens", etapas=["Pintura"]), {"function": None}, "oi", {},
-            {"function": {"name": "ver_prioridades", "arguments": "texto"}},
-            {"function": {"name": ["x"], "arguments": {}}}]
+            chamar("buscar_ordens", etapas=["Pintura"]), chamar(None), chamar(["x"]), "oi", {}]
         for estranha in estranhas:
             with self.subTest(estranha):
                 resposta = self.responder("por que o pedido 700123 atrasou?", usa(estranha), FIM)
                 self.assertIn("4 dias atrasado", resposta["resposta"])
+
+    def test_resposta_que_nao_e_uma_lista_de_consultas(self):
+        for conteudo in ("oi", "[]", "{}", '{"consultas": "ver_prioridades"}', None,
+                         '{"consultas": [{"ferramenta": "consultar_numero", "numero": "XX-XX-'):
+            with self.subTest(conteudo):
+                resposta = self.responder(
+                    "por que o pedido 700123 atrasou?", {"role": "assistant", "content": conteudo})
+                self.assertEqual(self.nomes(resposta), [("consultar_numero", "codigo")])
 
     def test_filtro_inventado_na_busca_e_tirado(self):
         resposta = self.responder(
@@ -257,7 +273,7 @@ class TestFerramentas(unittest.TestCase):
 class TestCaminho(unittest.TestCase):
 
     def test_quais_perguntas_vao_para_o_agente(self):
-        for pergunta, _ in avaliar.CASOS_COMPOSTOS:
+        for pergunta, _ in avaliar.CASOS_COMPOSTOS + avaliar.CASOS_COMPOSTOS_NOVOS:
             with self.subTest(pergunta):
                 self.assertTrue(perguntas.eh_composta(pergunta))
         for pergunta in ("quais pedidos estão atrasados?", "tudo do corte", "por que o céu é azul?",
@@ -270,7 +286,7 @@ class TestAvaliacaoComposta(unittest.TestCase):
 
     def test_modelo_perfeito_acerta_todos(self):
         # as consultas esperadas tem que passar pela validacao do agente
-        for pergunta, esperadas in avaliar.CASOS_COMPOSTOS:
+        for pergunta, esperadas in avaliar.CASOS_COMPOSTOS + avaliar.CASOS_COMPOSTOS_NOVOS:
             chamadas = [chamar(nome, **argumentos) for nome, argumentos in esperadas]
             with self.subTest(pergunta), mock.patch.object(
                     perguntas, "conversar", side_effect=[usa(*chamadas), FIM]):
@@ -280,6 +296,11 @@ class TestAvaliacaoComposta(unittest.TestCase):
         certas = sum(avaliar.igual_composta(agente.consultas_certas(p), e)
                      for p, e in avaliar.CASOS_COMPOSTOS)
         self.assertLess(certas, len(avaliar.CASOS_COMPOSTOS))
+
+    def test_casos_nao_estao_nos_exemplos(self):
+        exemplos = {pergunta for pergunta, _ in agente.EXEMPLOS}
+        casos = avaliar.CASOS_COMPOSTOS + avaliar.CASOS_COMPOSTOS_NOVOS
+        self.assertFalse(exemplos & {pergunta for pergunta, _ in casos})
 
     def test_consulta_a_mais_e_erro(self):
         certa = ("ver_caminhao", {})

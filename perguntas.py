@@ -18,6 +18,8 @@ import regras
 
 ENDERECO = os.environ.get("OLLAMA_ENDERECO", "http://localhost:11434")
 MODELO = os.environ.get("OLLAMA_MODELO", "qwen2.5:1.5b")
+# o modelo pequeno as vezes repete sem parar. As respostas certas sao bem menores que isto
+MAX_PALAVRAS = 400
 
 ETAPAS = list(regras.ETAPAS.values())
 
@@ -160,7 +162,7 @@ def montar_conversa(pergunta):
 
 
 def conversar(mensagens, **opcoes):
-    # devolve a mensagem do modelo. opcoes: "format" ou "tools", do jeito que o Ollama espera.
+    # devolve a mensagem do modelo. opcoes: "format", o JSON Schema da resposta.
     # ConnectionError = Ollama desligado ou sem o modelo
     pedido = urllib.request.Request(
         ENDERECO + "/api/chat",
@@ -168,7 +170,7 @@ def conversar(mensagens, **opcoes):
             "model": MODELO,
             "messages": mensagens,
             "stream": False,
-            "options": {"temperature": 0},
+            "options": {"temperature": 0, "num_predict": MAX_PALAVRAS},
             **opcoes}).encode("utf-8"),
         headers={"Content-Type": "application/json"})
     try:

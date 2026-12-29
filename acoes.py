@@ -6,6 +6,7 @@ import os
 import sqlite3
 
 import regras
+import visitante
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
 BANCO = os.path.join(PASTA, "acoes.db")
@@ -57,7 +58,7 @@ FALTA_DATA = "Falta informar a nova data"
 # ---------------- BANCO ----------------
 
 def conectar():
-    conexao = sqlite3.connect(BANCO)
+    conexao = sqlite3.connect(visitante.caminho(BANCO))
     conexao.row_factory = sqlite3.Row
     conexao.execute("""
         CREATE TABLE IF NOT EXISTS acoes (
@@ -288,15 +289,17 @@ def guardar_planilha(conteudo):
     # grava ao lado e troca no fim, para nunca ficar uma planilha pela metade
     if ler_planilha_guardada() == conteudo:
         return
-    with open(PLANILHA + ".tmp", "wb") as arquivo:
+    destino = visitante.caminho(PLANILHA)
+    with open(destino + ".tmp", "wb") as arquivo:
         arquivo.write(conteudo)
-    os.replace(PLANILHA + ".tmp", PLANILHA)
+    os.replace(destino + ".tmp", destino)
 
 
 def ler_planilha_guardada():
-    if not os.path.exists(PLANILHA):
+    guardada = visitante.caminho(PLANILHA)
+    if not os.path.exists(guardada):
         return None
-    with open(PLANILHA, "rb") as arquivo:
+    with open(guardada, "rb") as arquivo:
         return arquivo.read()
 
 

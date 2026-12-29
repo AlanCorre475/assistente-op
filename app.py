@@ -16,6 +16,7 @@ import prioridades
 import questionario
 import regras
 import validacao
+import visitante
 
 st.set_page_config(page_title="Assistente de OP", page_icon="🪑", layout="wide")
 st.html(estilo.CSS)
@@ -258,7 +259,8 @@ def botao_imprimir(lista, campos, mostrar):
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-@st.cache_data(show_spinner="Lendo a planilha...")
+# guarda poucas planilhas: na demonstracao cada visitante cria uma
+@st.cache_data(show_spinner="Lendo a planilha...", max_entries=20)
 def carregar(conteudo):
     ops = regras.ler_planilha(io.BytesIO(conteudo))
     return ops, regras.ler_data_planilha(io.BytesIO(conteudo))
@@ -277,14 +279,26 @@ def usar_dados_inventados():
 
 st.html(estilo.faixa("Assistente de OP", "O que está atrasado, por quê, e o que olhar primeiro."))
 
-arquivo = st.sidebar.file_uploader("Planilha de OPs do sistema (.xlsx)", type="xlsx")
+if visitante.em_demonstracao():
+    # ninguem envia planilha de verdade para a internet
+    arquivo = None
+    st.info(
+        "**Demonstração com dados inventados.** Pode mexer à vontade: o que você anotar "
+        "só aparece para você e some quando você fechar ou recarregar a página.")
+    if st.sidebar.button("Recomeçar do zero"):
+        visitante.recomecar()
+        usar_dados_inventados()
+    if acoes.ler_planilha_guardada() is None:
+        usar_dados_inventados()
+else:
+    arquivo = st.sidebar.file_uploader("Planilha de OPs do sistema (.xlsx)", type="xlsx")
 conteudo = arquivo.getvalue() if arquivo else acoes.ler_planilha_guardada()
 if conteudo is None:
     st.info("Escolha ao lado a planilha de OPs, ou teste com dados inventados.")
     if st.button("Usar dados inventados", type="primary"):
         usar_dados_inventados()
     st.stop()
-if arquivo is None:
+if arquivo is None and not visitante.em_demonstracao():
     st.sidebar.caption("Usando a última planilha que você abriu. Para atualizar, escolha outra.")
     if st.sidebar.button("Trocar por dados inventados"):
         usar_dados_inventados()
@@ -476,6 +490,8 @@ with aba_perguntar:
     elif enviou:
         st.session_state["sem_ollama"] = ""
         try:
+            if not visitante.tem_modelo():
+                raise ConnectionError("Esta demonstração roda sem o LLM.")
             with st.spinner("Entendendo a pergunta..."):
                 filtro = perguntas.entender(pergunta, hoje)
         except ConnectionError as erro:
@@ -505,9 +521,16 @@ with aba_perguntar:
                 st.info(f"**Entendi assim:** {entendido}. Encontrei {len(encontradas)} OP(s).")
                 if encontradas:
                     mostrar_tabela(encontradas, CAMPOS_RESPOSTA)
-    st.caption(
-        f"O modelo ({perguntas.MODELO}) roda neste computador e só recebe a pergunta. "
-        "Quem procura as OPs é o programa. O filtro de etapa ao lado não vale aqui.")
+    if visitante.tem_modelo():
+        onde = "no servidor" if visitante.em_demonstracao() else "neste computador"
+        sobre_o_modelo = (
+            f"O modelo ({perguntas.MODELO}) roda {onde} e só recebe a pergunta. "
+            "Quem procura as OPs é o programa.")
+    else:
+        sobre_o_modelo = (
+            f"No programa completo, um LLM ({perguntas.MODELO}) transforma a pergunta em filtro. "
+            "Esta demonstração roda sem o LLM e entende só as palavras que o programa conhece.")
+    st.caption(f"{sobre_o_modelo} O filtro de etapa ao lado não vale aqui.")
 
 with aba_prioridades:
     st.write(

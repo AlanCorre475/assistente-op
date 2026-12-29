@@ -70,6 +70,35 @@ class TestDemonstracao(unittest.TestCase):
         self.assertEqual(len(tela.get("file_uploader")), 0)
         self.assertIn("inventados", " ".join(item.value for item in tela.info))
 
+    def test_abertura_explica_o_projeto_e_mostra_o_codigo(self):
+        abertura = " ".join(item.value for item in self.abrir().info)
+        self.assertIn("ordem de produção", abertura)
+        self.assertIn("https://github.com/AlanCorre475/assistente-op", abertura)
+
+    def test_todo_exemplo_de_pergunta_tem_resposta(self):
+        tela = self.abrir()
+        exemplos = [b.label for b in tela.button if (b.key or "").startswith("exemplo_")]
+        self.assertGreaterEqual(len(exemplos), 3)
+        for exemplo in exemplos:
+            with self.subTest(exemplo):
+                self.clicar(tela, exemplo)
+                respostas = [i.value for i in tela.info if "Entendi assim" in i.value]
+                self.assertEqual(len(respostas), 1)
+                self.assertNotIn("Encontrei 0 ", respostas[0])
+
+    def test_prazo_da_pergunta_nao_e_ignorado(self):
+        tela = self.abrir()
+        self.perguntar(tela, "OPs de colagem que vencem amanhã")
+        self.assertIn("vence de hoje até 1 dia", " ".join(item.value for item in tela.info))
+
+    def test_celula_vazia_nao_mostra_none(self):
+        tela = self.abrir()
+        com_vazios = [t for t in tela.dataframe if t.value.isna().any().any()]
+        self.assertTrue(com_vazios)
+        for tabela in com_vazios:
+            self.assertTrue(tabela.proto.HasField("placeholder"))
+            self.assertEqual(tabela.proto.placeholder, "")
+
     def test_um_visitante_nao_ve_a_anotacao_do_outro(self):
         primeiro, segundo = self.abrir(), self.abrir()
         self.anotar(primeiro, OBSERVACAO)

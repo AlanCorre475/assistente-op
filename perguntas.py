@@ -75,6 +75,13 @@ COMBINA = {
     "Outra": r"\boutr"}
 # numero de dias escrito na pergunta. "700123" e pedido, nao dias
 TEM_DIAS = r"\b(\d{1,3}|um|uma|dois|duas|tres|quatro|cinco|dez|amanha|semana|mes)\b"
+# prazo escrito em palavras -> vence de hoje ate quantos dias. Usado sem o LLM
+PRAZOS = {
+    r"\bdepois de amanha\b": 2,
+    r"\bamanha\b": 1,
+    r"\b(n?esta|n?essa|desta|dessa) semana\b": 7}
+# "90000101002" ou "zza-aaa-10/020"
+NUMERO_OU_PRODUTO = r"\b(\d{11}|[a-z]{3}-[a-z]{3}-\d{2}(/\d{3})?)\b"
 # Estas palavras nao deixam duvida: o codigo preenche mesmo que o LLM esqueca
 CERTEZA = {
     "etapas": {
@@ -321,6 +328,23 @@ def completar(pergunta, filtro, hoje):
         filtro["situacoes"] = [
             v for v in regras.SITUACOES if v in certas + filtro["situacoes"]]
     return filtro
+
+
+def so_pelas_palavras(pergunta, hoje):
+    # sem o LLM: acha tambem o prazo e o numero que ele acharia. Ignorar "amanha"
+    # mostraria OPs demais, como se a pergunta tivesse sido entendida
+    texto = corrigir(pergunta)
+    filtro = filtro_vazio()
+    passado = re.search(r"\b(venceu|venceram|vencid|atras|passad)", texto)
+    if re.search(r"\b(venc|entreg)", texto) and not passado:
+        for padrao, dias in PRAZOS.items():
+            if re.search(padrao, texto):
+                filtro["vence_em_ate"] = dias
+                break
+    citado = re.search(NUMERO_OU_PRODUTO, texto)
+    if citado:
+        filtro["texto"] = citado.group()
+    return completar(pergunta, filtro, hoje)
 
 
 def entender(pergunta, hoje):

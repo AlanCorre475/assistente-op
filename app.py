@@ -61,7 +61,7 @@ def mostrar_tabela(lista, campos):
     if "situacao" in campos:
         tabela = tabela.style.map(lambda valor: CORES.get(valor, ""), subset=["Situação"])
     st.dataframe(
-        tabela, hide_index=True, width="stretch",
+        tabela, hide_index=True, width="stretch", placeholder="",
         column_config={
             "Emissão": st.column_config.DateColumn(format="DD/MM/YYYY"),
             "Entrega": st.column_config.DateColumn(format="DD/MM/YYYY")})
@@ -202,7 +202,10 @@ def tabela_com_acao(lista, campos, nome):
         return [cor if coluna == "OP" else "" for coluna in linha.index]
 
     st.data_editor(
-        tabela.style.apply(pintar, axis=1), height=560, hide_index=True, width="stretch", key=chave, num_rows="fixed",
+        tabela.style.apply(pintar, axis=1), hide_index=True, width="stretch", key=chave,
+        num_rows="fixed", placeholder="",
+        # com poucas OPs, a altura fixa mostraria um monte de linhas vazias
+        height=560 if len(lista) > 14 else "content",
         on_change=salvar_tabela, args=(nome, chave, lista, data_planilha),
         disabled=[coluna for coluna in tabela.columns if coluna not in livres],
         column_config={
@@ -283,8 +286,14 @@ if visitante.em_demonstracao():
     # ninguem envia planilha de verdade para a internet
     arquivo = None
     st.info(
-        "**Demonstração com dados inventados.** Pode mexer à vontade: o que você anotar "
-        "só aparece para você e some quando você fechar ou recarregar a página.")
+        "**O que é:** uma ferramenta para quem controla a produção de uma fábrica de cadeiras. "
+        "Ela lê a planilha de OPs (ordem de produção: o pedido para fabricar uma peça), mostra "
+        "o que está atrasado e responde perguntas em português.\n\n"
+        "**Comece por aqui:** a aba **Prioridades** diz o que olhar primeiro, e a aba "
+        "**Perguntar** tem exemplos prontos para clicar.\n\n"
+        "**Demonstração com dados inventados.** Já vem com anotações de exemplo. Pode mexer à "
+        "vontade: o que você anotar só aparece para você e some quando você fechar ou "
+        f"recarregar a página. [Ver o código no GitHub]({visitante.CODIGO})")
     if st.sidebar.button("Recomeçar do zero"):
         visitante.recomecar()
         usar_dados_inventados()
@@ -471,6 +480,13 @@ with aba_perguntar:
             max_chars=200)
         enviou = st.form_submit_button("Perguntar", type="primary")
 
+    if visitante.em_demonstracao():
+        st.caption("Ou clique em um exemplo:")
+        colunas = st.columns(2)
+        for posicao, exemplo in enumerate(visitante.EXEMPLOS):
+            if colunas[posicao % 2].button(exemplo, key=f"exemplo_{posicao}", width="stretch"):
+                pergunta, enviou = exemplo, True
+
     # a resposta fica logo abaixo da pergunta, antes das mais usadas
     lugar_da_resposta = st.container()
 
@@ -496,7 +512,7 @@ with aba_perguntar:
                 filtro = perguntas.entender(pergunta, hoje)
         except ConnectionError as erro:
             # sem o LLM ainda da para responder o que tem palavra certa
-            filtro = perguntas.completar(pergunta, perguntas.filtro_vazio(), hoje)
+            filtro = perguntas.so_pelas_palavras(pergunta, hoje)
             st.session_state["sem_ollama"] = str(erro)
         st.session_state["pergunta_feita"] = pergunta
         st.session_state["filtro"] = filtro
@@ -610,7 +626,7 @@ with aba_acoes:
                 "Anotado em": a["registrada_em"],
                 "Detalhe": a["explicacao"]}
                 for a in minhas_acoes]),
-            hide_index=True, width="stretch",
+            hide_index=True, width="stretch", placeholder="",
             column_config={
                 "Data original": st.column_config.DateColumn(format="DD/MM/YYYY"),
                 "Nova data": st.column_config.DateColumn(format="DD/MM/YYYY"),

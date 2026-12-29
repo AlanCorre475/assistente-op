@@ -274,5 +274,33 @@ class TestDadosInventados(unittest.TestCase):
         self.assertTrue(regras.filhas_faltando(ops))
 
 
+class TestSemModelo(unittest.TestCase):
+    # sem o LLM, um prazo ou numero ignorado daria uma resposta errada sem avisar
+
+    def entender(self, pergunta):
+        return perguntas.so_pelas_palavras(pergunta, datetime.date(2026, 7, 1))
+
+    def test_prazo_escrito_em_palavras(self):
+        for texto, dias in (("OPs de colagem que vencem amanhã", 1),
+                            ("o que vence depois de amanhã?", 2),
+                            ("o que vence esta semana?", 7),
+                            ("entregas desta semana", 7)):
+            with self.subTest(texto):
+                self.assertEqual(self.entender(texto)["vence_em_ate"], dias)
+        self.assertEqual(self.entender("OPs de colagem que vencem amanhã")["etapas"], ["Colagem"])
+
+    def test_passado_nao_vira_prazo_futuro(self):
+        for texto in ("o que venceu semana passada?", "o que venceu esta semana?",
+                      "OPs vencidas esta semana", "atrasadas desta semana"):
+            with self.subTest(texto):
+                self.assertIsNone(self.entender(texto)["vence_em_ate"])
+
+    def test_numero_da_op_e_codigo_do_produto(self):
+        self.assertEqual(self.entender("como está a OP 90000801002?")["texto"], "90000801002")
+        self.assertEqual(self.entender("90000801002")["texto"], "90000801002")
+        self.assertEqual(self.entender("OPs do produto ZZB-BBB-99")["texto"].upper(), "ZZB-BBB-99")
+        self.assertEqual(self.entender("como está o pedido 700108?")["texto"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

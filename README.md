@@ -52,17 +52,35 @@ pergunta -> LLM -> filtro em JSON -> validação -> o código filtra as OPs -> t
 
 ### Quanto ele acerta
 
-O `avaliar.py` mede os acertos com o modelo de verdade (`qwen2.5:1.5b`), em 33 perguntas. Medição de 24/12/2026, antes dos
-últimos ajustes.
+O `perguntas_novas.py` tem 40 perguntas escritas antes de olhar as regras do `perguntas.py`, e o
+código não foi ajustado depois de ver os erros. Medição de 29/12/2026, em 4 núcleos e sem placa de
+vídeo:
 
-| Versão | 14 primeiras | 19 do dia a dia |
-|---|---|---|
-| Só o LLM, com valores conferidos | 8 | - |
-| Pedido, motivo e caminhão no código | 8 | 10 |
-| Código tira o que o LLM inventa | 12 | 18 |
+| Perguntas novas | Só o código | `qwen2.5:1.5b` (atual) | `qwen2.5:7b` |
+|---|---|---|---|
+| Etapa e prazo (14) | 6 | 8 | 11 |
+| Pedido e caminhão (9) | 8 | 8 | 8 |
+| Motivo e ação (11) | 6 | 7 | 6 |
+| Busca e fora do assunto (6) | 3 | 6 | 6 |
+| **Total (40)** | **23** | **29** | **31** |
+| Segundos por pergunta | menos de 0,1 | 2,5 | 8,8 |
 
-As correções foram feitas olhando estes erros, então o acerto com perguntas novas deve ser menor.
-Por isso a tela sempre mostra "Entendi assim", e o `avaliar.py` mostra também a nota sem o LLM.
+- O LLM ajuda: são 6 acertos a mais com o modelo atual, principalmente para achar produto e OP pelo
+  número.
+- O modelo maior acertou só 2 a mais e demorou mais de 3 vezes o tempo. Com 40 perguntas, essa
+  diferença é pequena para dizer que ele é melhor.
+- Os motivos são reconhecidos só pelo código, então trocar o modelo não corrige frases como "o
+  rodízio não chegou".
+
+As 33 perguntas do `avaliar.py` serviram para ajustar o código. Nelas, o mesmo `qwen2.5:1.5b` acerta
+33 de 33, e só o código acerta 28. A nota que vale é a das perguntas novas.
+
+Como o assistente erra, a tela sempre mostra "Entendi assim". Para repetir a comparação:
+
+```
+ollama pull qwen2.5:7b
+python avaliar.py --comparar
+```
 
 ## Como rodar
 
@@ -133,6 +151,7 @@ Os testes não precisam do Ollama.
 | `validacao.py` | Confere datas e situações antes de salvar |
 | `imprimir.py` | Excel da tabela, pronto para imprimir |
 | `perguntas.py` | Pergunta, filtro e validação |
-| `avaliar.py` | Mede os acertos do modelo |
+| `avaliar.py` | Mede os acertos e compara modelos |
+| `perguntas_novas.py` | Perguntas de avaliação que não serviram para ajustar o código |
 | `questionario.py` | Excel para a produção |
 | `gerar_dados.py` | Cria as OPs inventadas |

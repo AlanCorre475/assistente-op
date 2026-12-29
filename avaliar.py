@@ -1,12 +1,19 @@
 # Mede quantas perguntas o modelo entende certo. Precisa do Ollama aberto.
 # Para comparar modelos no PowerShell: $env:OLLAMA_MODELO = "outro"; py avaliar.py
 # Estas perguntas nao aparecem nos exemplos mostrados ao modelo.
+#
+# As perguntas daqui serviram para ajustar o codigo. As do perguntas_novas.py nao.
+# Para comparar so codigo e dois modelos nas perguntas novas:
+#   python avaliar.py --comparar
+#   python avaliar.py --comparar qwen2.5:1.5b outro-modelo
 
 import datetime
+import sys
 import time
 
 import acoes
 import perguntas
+import perguntas_novas
 import regras
 
 HOJE = datetime.date.today()
@@ -67,6 +74,9 @@ def igual(recebido, esperado):
     # "atrasada" e "1 dia ou mais de atraso" querem dizer a mesma coisa
     recebido, esperado = dict(recebido), {**perguntas.filtro_vazio(), **esperado}
     for filtro in (recebido, esperado):
+        # "corte ou costura" e "costura ou corte" sao a mesma resposta
+        for campo in perguntas.LISTAS:
+            filtro[campo] = sorted(filtro[campo])
         if filtro["atraso_minimo"] is not None:
             filtro["atraso_minimo"] = max(1, filtro["atraso_minimo"])
             filtro["situacoes"] = [s for s in filtro["situacoes"] if s != "Atrasada"]
@@ -95,7 +105,76 @@ def medir(nome, casos):
     print(f"{perguntas.MODELO}: {certas} de {len(casos)} certas, {segundos:.1f} s por pergunta")
 
 
+# o modelo atual e um maior da mesma familia, para mudar so o tamanho
+MODELOS = ["qwen2.5:1.5b", "qwen2.5:7b"]
+
+
+def medir_novas(modelo=None):
+    # devolve {grupo: [(pergunta, acertou, entendido)]} e os segundos por pergunta.
+    # Sem modelo, mede so o codigo. ConnectionError = nao da para medir o modelo
+    if modelo:
+        perguntas.MODELO = modelo
+        perguntas.entender("o que vence hoje?", HOJE)  # carrega o modelo, fora da conta do tempo
+    notas = {}
+    inicio = time.time()
+    for grupo, casos in perguntas_novas.GRUPOS.items():
+        notas[grupo] = []
+        for pergunta, esperado in casos:
+            if modelo:
+                recebido = perguntas.entender(pergunta, HOJE)
+            else:
+                recebido = perguntas.completar(pergunta, perguntas.filtro_vazio(), HOJE)
+            notas[grupo].append(
+                (pergunta, igual(recebido, esperado), perguntas.descrever(recebido) or "nada"))
+    total = sum(len(casos) for casos in notas.values())
+    return notas, (time.time() - inicio) / total
+
+
+def montar_tabela(medidas):
+    # medidas: {nome: (notas, segundos)}. Devolve a tabela pronta para o README
+    nomes = list(medidas)
+    linhas = ["| Perguntas novas | " + " | ".join(nomes) + " |", "|---" * (len(nomes) + 1) + "|"]
+    totais = {nome: 0 for nome in nomes}
+    quantas = 0
+    for grupo, casos in perguntas_novas.GRUPOS.items():
+        certas = {n: sum(acertou for _, acertou, _ in medidas[n][0][grupo]) for n in nomes}
+        for nome in nomes:
+            totais[nome] += certas[nome]
+        quantas += len(casos)
+        linhas.append(f"| {grupo} ({len(casos)}) | "
+                      + " | ".join(str(certas[n]) for n in nomes) + " |")
+    linhas.append(f"| **Total ({quantas})** | "
+                  + " | ".join(f"**{totais[n]}**" for n in nomes) + " |")
+    linhas.append("| Segundos por pergunta | "
+                  + " | ".join(f"{medidas[n][1]:.1f}" for n in nomes) + " |")
+    return "\n".join(linhas)
+
+
+def comparar(modelos):
+    medidas = {"Só o código": medir_novas()}
+    faltou = []
+    for modelo in modelos:
+        print(f"Medindo {modelo}...", flush=True)
+        try:
+            medidas[modelo] = medir_novas(modelo)
+        except ConnectionError as erro:
+            faltou.append(f"NAO MEDIDO {modelo}: {erro}")
+    for nome, (notas, _) in medidas.items():
+        print(f"\n--- Erros: {nome}")
+        for casos in notas.values():
+            for pergunta, acertou, entendido in casos:
+                if not acertou:
+                    print(f"{pergunta}\n     entendeu: {entendido}")
+    print(f"\nMedido em {HOJE:%d/%m/%Y}\n")
+    print(montar_tabela(medidas))
+    for aviso in faltou:
+        print(aviso)
+    return 1 if faltou else 0
+
+
 def main():
+    if sys.argv[1:2] == ["--comparar"]:
+        sys.exit(comparar(sys.argv[2:] or MODELOS))
     medir("As 14 de antes", CASOS)
     medir("Do dia a dia do PCP", CASOS_PCP)
 

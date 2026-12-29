@@ -7,6 +7,7 @@ import json
 import random
 import threading
 import unittest
+from unittest import mock
 
 import acoes
 import avaliar
@@ -228,6 +229,16 @@ class TestOllama(unittest.TestCase):
         self.assertEqual(caminho, "/api/chat")
         self.assertEqual(pedido["messages"][-1]["content"], "tudo do corte")
         self.assertEqual(pedido["format"], perguntas.FORMATO)
+
+    def test_conversar_limita_o_tamanho_da_resposta(self):
+        # sem limite, o qwen2.5:1.5b as vezes repete sem parar ate estourar o tempo
+        with mock.patch("urllib.request.urlopen") as abrir:
+            abrir.return_value.__enter__.return_value = io.BytesIO(
+                b'{"message": {"content": "oi"}}')
+            mensagem = perguntas.conversar([{"role": "user", "content": "oi"}])
+        self.assertEqual(mensagem, {"content": "oi"})
+        corpo = json.loads(abrir.call_args.args[0].data)
+        self.assertGreater(corpo["options"]["num_predict"], 0)
 
     def test_ollama_desligado_avisa(self):
         perguntas.ENDERECO = "http://127.0.0.1:9"

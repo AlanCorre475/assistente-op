@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 import acoes
+import agente
 import estilo
 import gerar_dados
 import imprimir
@@ -275,6 +276,32 @@ def usar_dados_inventados():
     st.rerun()
 
 
+def responder_pergunta(pergunta):
+    # devolve (filtro, resposta do agente ou None, aviso de que o LLM nao respondeu).
+    # A pergunta composta vai para o agente. Se ela fala de motivo ou anotacao, e uma
+    # lista de OPs, e o filtro responde melhor
+    so_palavras = perguntas.completar(pergunta, perguntas.filtro_vazio(), hoje)
+    composta = perguntas.eh_composta(pergunta) and not (
+        so_palavras["motivos"] or so_palavras["acoes"] or so_palavras["sem_motivo"])
+    try:
+        if not visitante.tem_modelo():
+            raise ConnectionError("Esta demonstração roda sem o LLM.")
+        resposta = agente.responder(pergunta, ops, sem_marca, hoje) if composta else None
+        filtro = so_palavras if resposta else perguntas.entender(pergunta, hoje)
+        return filtro, resposta, ""
+    except ConnectionError as erro:
+        # sem o LLM ainda da para responder o que tem palavra certa
+        resposta = (agente.responder(pergunta, ops, sem_marca, hoje, com_modelo=False)
+                    if composta else None)
+        return so_palavras, resposta, str(erro)
+
+
+def retrato_dos_dados():
+    # se algo daqui muda, a resposta escrita pelo agente ficou velha
+    return hoje, dias_aviso, data_planilha, sorted(
+        (op["numero"], op["dias"], op["marca"], op["motivo_anotado"]) for op in abertas)
+
+
 # ---------------- ESCOLHA DA PLANILHA ----------------
 
 st.html(estilo.faixa("Assistente de OP", "O que está atrasado, por quê, e o que olhar primeiro."))
@@ -465,6 +492,12 @@ with aba_prazos:
 
 with aba_perguntar:
     st.write("Pergunte em português sobre as OPs abertas.")
+    pedidos_abertos = [op for op in sem_marca if regras.eh_pedido(op)]
+    if pedidos_abertos:
+        pior = min(pedidos_abertos, key=lambda op: op["dias"])
+        st.caption(
+            "Também dá para pedir uma explicação. Ex.: por que o pedido "
+            f"{pior['pedido']} atrasou e o que faço primeiro?")
     with st.form("pergunta"):
         pergunta = st.text_input(
             "Pergunta", placeholder="Ex.: quais pedidos estão atrasados na costura?",
@@ -488,20 +521,16 @@ with aba_perguntar:
         st.session_state.pop("filtro", None)
         lugar_da_resposta.warning("Escreva uma pergunta.")
     elif enviou:
-        st.session_state["sem_ollama"] = ""
-        try:
-            if not visitante.tem_modelo():
-                raise ConnectionError("Esta demonstração roda sem o LLM.")
-            with st.spinner("Entendendo a pergunta..."):
-                filtro = perguntas.entender(pergunta, hoje)
-        except ConnectionError as erro:
-            # sem o LLM ainda da para responder o que tem palavra certa
-            filtro = perguntas.completar(pergunta, perguntas.filtro_vazio(), hoje)
-            st.session_state["sem_ollama"] = str(erro)
+        with st.spinner("Entendendo a pergunta..."):
+            filtro, resposta, sem_ollama = responder_pergunta(pergunta)
+        st.session_state["sem_ollama"] = sem_ollama
         st.session_state["pergunta_feita"] = pergunta
         st.session_state["filtro"] = filtro
+        st.session_state["resposta"] = resposta
+        st.session_state["retrato"] = retrato_dos_dados()
         # pergunta de um pedido so perde o sentido depois: nao entra nas mais usadas
-        if perguntas.descrever(filtro) and not filtro["pedido"]:
+        if ((resposta or perguntas.descrever(filtro))
+                and not perguntas.achar_numeros(pergunta) and not filtro["pedido"]):
             acoes.contar_pergunta(pergunta)
             # monta a tela de novo para a pergunta ja aparecer nas mais usadas
             st.rerun()
@@ -512,8 +541,19 @@ with aba_perguntar:
             if st.session_state.get("sem_ollama"):
                 st.warning(
                     f"{st.session_state['sem_ollama']} Respondi só pelas palavras da pergunta.")
+            resposta = st.session_state.get("resposta")
             entendido = perguntas.descrever(st.session_state["filtro"])
-            if not entendido:
+            if resposta and st.session_state["retrato"] != retrato_dos_dados():
+                st.info("Os dados mudaram depois desta resposta. Pergunte de novo.")
+            elif resposta:
+                st.info(f"**Entendi assim:** {resposta['entendido']}.")
+                st.markdown("\n".join(f"- {frase}" for frase in resposta["frases"]))
+                numeros = {op["numero"] for op in resposta["ordens"]}
+                encontradas = [op for op in abertas if op["numero"] in numeros]
+                if encontradas:
+                    st.write(f"**OPs desta resposta ({len(encontradas)})**")
+                    mostrar_tabela(encontradas, CAMPOS_RESPOSTA)
+            elif not entendido:
                 st.warning(
                     "Não entendi a pergunta. Tente citar a etapa, o prazo, o pedido ou o motivo.")
             else:
@@ -525,10 +565,12 @@ with aba_perguntar:
         onde = "no servidor" if visitante.em_demonstracao() else "neste computador"
         sobre_o_modelo = (
             f"O modelo ({perguntas.MODELO}) roda {onde} e só recebe a pergunta. "
-            "Quem procura as OPs é o programa.")
+            "Se ela pede uma explicação, ele também recebe o resultado das consultas. "
+            "Quem procura as OPs e escreve a resposta é o programa.")
     else:
         sobre_o_modelo = (
-            f"No programa completo, um LLM ({perguntas.MODELO}) transforma a pergunta em filtro. "
+            f"No programa completo, um LLM ({perguntas.MODELO}) transforma a pergunta em filtro ou "
+            "escolhe o que consultar. "
             "Esta demonstração roda sem o LLM e entende só as palavras que o programa conhece.")
     st.caption(f"{sobre_o_modelo} O filtro de etapa ao lado não vale aqui.")
 

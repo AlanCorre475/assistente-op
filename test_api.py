@@ -86,6 +86,45 @@ class TestPerguntas(unittest.TestCase):
         self.assertEqual(resposta.json(), {"detail": "desligado"})
 
 
+class TestPerguntasCompostas(unittest.TestCase):
+
+    def perguntar(self, texto, *respostas):
+        with mock.patch.object(perguntas, "conversar", side_effect=respostas):
+            return cliente.post("/perguntas", json={"texto": texto})
+
+    def test_agente_responde_com_as_ordens_do_pedido(self):
+        atrasada = cliente.get("/ordens?destino=Pedido&situacao=Atrasada").json()[0]
+        pedido = atrasada["pedido"]
+        resposta = self.perguntar(
+            f"por que o pedido {pedido} atrasou e o que faço primeiro?",
+            {"content": json.dumps(
+                {"consultas": [{"ferramenta": "consultar_numero", "numero": pedido}]})},
+            {"content": "Inventei que faltam 999 parafusos."},
+            {"content": '{"fatos": []}'})
+        self.assertEqual(resposta.status_code, 200)
+        corpo = resposta.json()
+        self.assertIn(f"O pedido {pedido} está", corpo["resposta"])
+        self.assertNotIn("999", corpo["resposta"])
+        self.assertEqual([c["quem"] for c in corpo["consultas"]], ["modelo", "codigo"])
+        self.assertEqual(corpo["quantidade"], len(corpo["ordens"]))
+        self.assertEqual({op["pedido"] for op in corpo["ordens"]}, {pedido})
+
+    def test_ollama_desligado(self):
+        resposta = self.perguntar("por que o pedido 700108 atrasou?", ConnectionError("desligado"))
+        self.assertEqual(resposta.status_code, 503)
+
+    def test_pergunta_sobre_anotacao_continua_recusada(self):
+        resposta = self.perguntar("por que os pedidos estão parados por falta de chassi?")
+        self.assertEqual(resposta.status_code, 422)
+        self.assertIn("anotações", resposta.json()["detail"])
+
+    def test_sem_consulta_volta_para_o_filtro(self):
+        resposta = self.perguntar(
+            "por que a costura está assim?", {"content": "Não sei."},
+            {"content": json.dumps({"etapas": ["Costura"]})})
+        self.assertEqual(resposta.json()["entendido"], "etapa: Costura")
+
+
 class TestPagina(unittest.TestCase):
 
     def test_mostra_as_mesmas_ordens_da_api(self):

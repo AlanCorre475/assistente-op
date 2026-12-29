@@ -3,9 +3,12 @@
 # Estas perguntas nao aparecem nos exemplos mostrados ao modelo.
 
 import datetime
+import io
 import time
 
 import acoes
+import agente
+import gerar_dados
 import perguntas
 import regras
 
@@ -62,6 +65,46 @@ CASOS_PCP = [
      {"etapas": ["Produto final"], "acoes": ["Data alterada"]}),
     ("procura o produto ZZB-CCC-20", {"texto": "ZZB-CCC-20"})]
 
+# Perguntas compostas: o que se mede e quais consultas o modelo pede ao agente.
+# So vale se forem exatamente estas: consulta a mais tambem e erro
+CASOS_COMPOSTOS = [
+    ("por que o pedido 700123 atrasou e o que faço primeiro?",
+     [("consultar_numero", {"numero": "700123"}), ("ver_prioridades", {})]),
+    ("explica o atraso do pedido 700108 e o que mais vai no próximo caminhão",
+     [("consultar_numero", {"numero": "700108"}), ("ver_caminhao", {})]),
+    ("entre os pedidos 700114 e 700129, qual eu faço primeiro?",
+     [("consultar_numero", {"numero": "700114"}), ("consultar_numero", {"numero": "700129"})]),
+    ("por que a ordem 900015 ainda não saiu?", [("consultar_numero", {"numero": "900015"})]),
+    ("o que ataco primeiro para não perder o caminhão?",
+     [("ver_prioridades", {}), ("ver_caminhao", {})]),
+    ("por que a colagem continua aberta se a cadeira já saiu?",
+     [("ver_apontamentos_esquecidos", {})]),
+    ("explica por que o sistema ainda mostra OP de coisa que já terminou",
+     [("ver_apontamentos_esquecidos", {})]),
+    ("a costura está atrasada: quantas são e o que faço primeiro?",
+     [("buscar_ordens", {"etapas": ["Costura"], "situacoes": ["Atrasada"]}),
+      ("ver_prioridades", {})]),
+    ("por que tem tanto corte vencido, e o que ainda precisa ir no caminhão?",
+     [("buscar_ordens", {"etapas": ["Corte"], "situacoes": ["Atrasada"]}),
+      ("ver_caminhao", {})])]
+
+# Escritas depois do agente pronto e medidas uma vez, sem mexer nele por causa delas:
+# mostram melhor o acerto com pergunta nova
+CASOS_COMPOSTOS_NOVOS = [
+    ("me explica o que aconteceu com o pedido 700156",
+     [("consultar_numero", {"numero": "700156"})]),
+    ("por que o pedido 700165 está travado e ele entra no caminhão?",
+     [("consultar_numero", {"numero": "700165"}), ("ver_caminhao", {})]),
+    ("cheguei agora na fábrica, por onde começo?", [("ver_prioridades", {})]),
+    ("por que tem ordem pronta que ninguém deu baixa?", [("ver_apontamentos_esquecidos", {})]),
+    ("a cadeira foi entregue, por que a OP não fechou?", [("ver_apontamentos_esquecidos", {})]),
+    ("quem está pior, o pedido 700199 ou o pedido 700154?",
+     [("consultar_numero", {"numero": "700199"}), ("consultar_numero", {"numero": "700154"})]),
+    ("por que o cravamento vive atrasado?",
+     [("buscar_ordens", {"etapas": ["Cravamento"], "situacoes": ["Atrasada"]})]),
+    ("explica a OP 90010801002 e me diz a prioridade do dia",
+     [("consultar_numero", {"numero": "90010801002"}), ("ver_prioridades", {})])]
+
 
 def igual(recebido, esperado):
     # "atrasada" e "1 dia ou mais de atraso" querem dizer a mesma coisa
@@ -95,9 +138,51 @@ def medir(nome, casos):
     print(f"{perguntas.MODELO}: {certas} de {len(casos)} certas, {segundos:.1f} s por pergunta")
 
 
+def igual_composta(recebidas, esperadas):
+    # a ordem das consultas nao importa
+    return (len(recebidas) == len(esperadas)
+            and all(consulta in recebidas for consulta in esperadas))
+
+
+def com_o_codigo(pergunta, consultas):
+    # o que a pessoa recebe: o codigo completa o que o modelo esqueceu
+    certas = agente.consultas_certas(pergunta)
+    return consultas + [consulta for consulta in certas if consulta not in consultas]
+
+
+def consultas_do_modelo(pergunta):
+    # so o que o modelo pediu e passou na validacao, sem a ajuda do codigo
+    agora = datetime.datetime.combine(HOJE, datetime.time(8))
+    ops = regras.ler_planilha(io.BytesIO(gerar_dados.gerar(agora)))
+    base = agente.Base(ops, regras.verificar_prazos(ops, HOJE, 3), HOJE)
+    return [(c["ferramenta"], c["argumentos"]) for c in agente.investigar(pergunta, base)]
+
+
+def medir_compostas(nome, casos):
+    print(f"--- {nome}")
+    certas = juntos = 0
+    inicio = time.time()
+    for pergunta, esperadas in casos:
+        recebidas = consultas_do_modelo(pergunta)
+        acertou = igual_composta(recebidas, esperadas)
+        certas += acertou
+        juntos += igual_composta(com_o_codigo(pergunta, recebidas), esperadas)
+        print("OK  " if acertou else "ERRO", pergunta)
+        if not acertou:
+            print("     consultou:", recebidas or "nada")
+    segundos = (time.time() - inicio) / len(casos)
+    so_codigo = sum(igual_composta(agente.consultas_certas(p), e) for p, e in casos)
+    print(f"Sem o LLM, so com o codigo: {so_codigo} de {len(casos)}")
+    print(f"O modelo com o codigo: {juntos} de {len(casos)}")
+    print(f"{perguntas.MODELO}: {certas} de {len(casos)} certas, "
+          f"{segundos:.1f} s por pergunta")
+
+
 def main():
     medir("As 14 de antes", CASOS)
     medir("Do dia a dia do PCP", CASOS_PCP)
+    medir_compostas("Compostas (agente)", CASOS_COMPOSTOS)
+    medir_compostas("Compostas novas (agente)", CASOS_COMPOSTOS_NOVOS)
 
 
 if __name__ == "__main__":

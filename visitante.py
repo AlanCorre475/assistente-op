@@ -8,6 +8,13 @@ import tempfile
 # Streamlit recarregar este arquivo com a demonstracao aberta
 AMBIENTE = "ASSISTENTE_DEMO"
 CHAVE = "pasta_do_visitante"
+CODIGO = "https://github.com/AlanCorre475/assistente-op"
+# perguntas para o visitante clicar. Todas tem resposta nos dados inventados
+EXEMPLOS = [
+    "Quais pedidos estão atrasados na costura?",
+    "O que precisa ficar pronto para o próximo caminhão?",
+    "Quais pedidos estão parados por falta de tecido?",
+    "O que vence amanhã na colagem?"]
 
 
 def ligar():

@@ -139,6 +139,24 @@ class TestResposta(ComModelo):
         self.assertLessEqual(len(self.pedidos), agente.MAX_RODADAS + 1)
 
 
+class TestSemModelo(ComModelo):
+
+    def test_responde_so_com_o_codigo(self):
+        ops = dados()
+        prazos = regras.verificar_prazos(ops, HOJE, 3)
+        with mock.patch.object(perguntas, "conversar") as conversar:
+            resposta = agente.responder("por que o pedido 700123 atrasou e o que faço primeiro?",
+                                        ops, prazos, HOJE, com_modelo=False)
+            nada = agente.responder("por que a OP pronta não teve baixa?",
+                                    ops, prazos, HOJE, com_modelo=False)
+        conversar.assert_not_called()
+        self.assertEqual(self.nomes(resposta), [
+            ("consultar_numero", "codigo"), ("ver_prioridades", "codigo")])
+        self.assertIn("Etapas em aberto", resposta["resposta"])
+        self.assertEqual(" ".join(resposta["frases"]), resposta["resposta"])
+        self.assertIsNone(nada)
+
+
 class TestInvencoes(ComModelo):
 
     def test_texto_do_modelo_nunca_chega_na_resposta(self):
@@ -250,6 +268,14 @@ class TestFerramentas(unittest.TestCase):
         self.assertIn("pode ser só falta de apontar", principal)
         principal, _ = self.consultar("ver_apontamentos_esquecidos")
         self.assertIn("90000201020", principal)
+
+    def test_op_marcada_na_tela_nao_e_dada_como_apontada(self):
+        # a tela tira da lista as excluidas e finalizadas, mas elas continuam com saldo
+        base = agente.Base(dados(), [], HOJE)
+        principal = " ".join(agente.consultar_numero(base, "700123")["principais"])
+        self.assertIn("excluída ou finalizada", principal)
+        self.assertNotIn("já foi apontado", principal)
+        self.assertIn("Não achei", agente.ver_apontamentos_esquecidos(base)["principais"][0])
 
     def test_caminhao(self):
         principal, _ = self.consultar("ver_caminhao")

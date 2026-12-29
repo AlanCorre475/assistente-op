@@ -36,7 +36,7 @@ por linha.
 - Guarda as perguntas mais usadas, para repetir com um clique.
 - Responde perguntas como "quais OPs de costura estão atrasadas há mais de 2 dias?".
 - Tem uma API para outros programas consultarem as ordens.
-- **Agente na API:** responde perguntas compostas, como "por que o pedido 700108 atrasou e o que
+- **Agente:** na aba Perguntar e na API, responde perguntas compostas, como "por que o pedido 700108 atrasou e o que
   faço primeiro?".
 
 ## Como o LLM é usado
@@ -60,7 +60,8 @@ Nas perguntas simples:
 ### Agente para perguntas compostas
 
 Um filtro não responde "por que atrasou?" nem "o que faço primeiro?". Quando a pergunta pede uma
-explicação ou uma prioridade, o `POST /perguntas` chama o `agente.py`:
+explicação ou uma prioridade, a aba Perguntar e o
+`POST /perguntas` chamam o `agente.py`:
 
 ```
 pergunta -> LLM escolhe as consultas -> validação -> regras.py e prioridades.py calculam
@@ -87,8 +88,11 @@ O que impede uma invenção de chegar na resposta:
 - Se o LLM esquece algo que está escrito na pergunta (o número do pedido, "primeiro",
   "caminhão", "costura atrasada"), o código faz a consulta. O campo `quem` mostra se ela veio do `modelo` ou do `codigo`.
 
-Aqui o LLM vê o resultado das consultas, mas não a planilha inteira. A API não tem os motivos
-anotados na tela, e a resposta avisa isso em vez de supor uma causa.
+Aqui o LLM vê o resultado das consultas, mas não a planilha inteira. Na tela, a resposta
+traz o motivo anotado. A API não tem as anotações, e a resposta avisa isso em vez de supor uma causa.
+
+Sem o LLM, como na demonstração, o código faz só as consultas que estão escritas na pergunta. Se nada
+combina, a tela diz que não entendeu.
 
 ### Quanto ele acerta
 

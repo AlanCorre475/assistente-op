@@ -88,6 +88,8 @@ def perguntar(pergunta: Pergunta):
                 perguntas.completar(pergunta.texto, perguntas.filtro_vazio(), hoje))
             resposta = agente.responder(pergunta.texto, *ler_dados())
             if resposta:
+                # as frases separadas sao para a tela
+                del resposta["frases"]
                 return resposta
         filtro = perguntas.entender(pergunta.texto, hoje)
     except ConnectionError as erro:

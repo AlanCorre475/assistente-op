@@ -78,6 +78,9 @@ def consultar_numero(base, numero):
     if not todas:
         return achado([f"Não achei o número {numero} na planilha."])
     abertas = [op for op in base.prazos if op[campo] == valor]
+    if not abertas and any(op["saldo"] > 0 for op in todas):
+        return achado([f"{nome} só tem OPs que você marcou como excluída ou finalizada. "
+                       "A próxima planilha confere se deu certo."])
     if not abertas:
         return achado([f"{nome} não tem OP em aberto: tudo já foi apontado. "
                        "A planilha não mostra se houve atraso."])
@@ -155,7 +158,9 @@ def buscar_ordens(base, etapas=(), situacoes=()):
 
 
 def ver_apontamentos_esquecidos(base):
-    esquecidas = regras.apontamentos_esquecidos(base.ops)
+    em_aberto = {op["numero"] for op in base.prazos}
+    esquecidas = [op for op in regras.apontamentos_esquecidos(base.ops)
+                  if op["numero"] in em_aberto]
     if not esquecidas:
         return achado(["Não achei apontamento esquecido."])
     numeros = {op["numero"] for op in esquecidas}
@@ -364,10 +369,11 @@ def descrever(consultas):
     return "; ".join(partes)
 
 
-def responder(pergunta, ops, prazos, hoje):
-    # None = nada foi consultado, entao nao ha o que responder
+def responder(pergunta, ops, prazos, hoje, com_modelo=True):
+    # None = nada foi consultado, entao nao ha o que responder.
+    # Sem o modelo, faz so as consultas que as palavras pedem e mostra todos os detalhes
     base = Base(ops, prazos, hoje)
-    consultas = investigar(pergunta, base)
+    consultas = investigar(pergunta, base) if com_modelo else []
     for nome, argumentos in consultas_certas(pergunta):
         if not ja_feita(consultas, nome, argumentos):
             consultar(consultas, nome, argumentos, "codigo", base)
@@ -375,7 +381,7 @@ def responder(pergunta, ops, prazos, hoje):
         return None
 
     detalhes = list(dict.fromkeys(f for c in consultas for f in c["achado"]["detalhes"]))
-    escolhidos = escolher_detalhes(pergunta, detalhes)
+    escolhidos = escolher_detalhes(pergunta, detalhes) if com_modelo else detalhes
     frases = []
     for consulta in consultas:
         frases += consulta["achado"]["principais"]
@@ -385,6 +391,7 @@ def responder(pergunta, ops, prazos, hoje):
     return {
         "entendido": descrever(consultas),
         "resposta": " ".join(frases),
+        "frases": frases,
         "consultas": [{c: consulta[c] for c in ("ferramenta", "argumentos", "quem")}
                       for consulta in consultas],
         "quantidade": len(ordens),
